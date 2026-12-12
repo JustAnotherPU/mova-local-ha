@@ -817,7 +817,8 @@ class Camera:
         async def close_all():
             writer.close()
             await close()
-        return 200, httpd.Stream(read, close_all), {"Content-Type": "video/x-flv", "Cache-Control": "no-cache"}
+        return 200, httpd.Stream(read, close_all, live=True), \
+            {"Content-Type": "video/x-flv", "Cache-Control": "no-cache"}
 
     async def pull_frame(self):
         """First piece of the real-time stream (pre-flight video check, PHASE2 D5), or b"". Nothing is pulled while

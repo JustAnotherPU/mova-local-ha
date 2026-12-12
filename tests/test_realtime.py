@@ -15,9 +15,10 @@ FLV = b"FLV\x01\x05" + b"\x00" * 4000
 
 
 @contextlib.asynccontextmanager
-async def fake_hub(status=200, pieces=50, first=None, hang=False):
+async def fake_hub(status=200, pieces=50, first=None, hang=False, quiet=False):
     """Stands in for the hub's /live.flv: streams pieces until the client goes, or answers status.
-    first: the status of the first request only (then status). hang: never answer (a puller still waiting)."""
+    first: the status of the first request only (then status). hang: never answer (a puller still waiting).
+    quiet: after the pieces, send nothing more and do not end (the robot after a monitor end)."""
     seen = {"requests": 0, "closed": 0}
 
     async def handle(req):
@@ -32,7 +33,10 @@ async def fake_hub(status=200, pieces=50, first=None, hang=False):
 
         async def read():
             await asyncio.sleep(0.01)
-            return next(left, b"")
+            piece = next(left, b"")
+            if not piece and quiet:
+                await asyncio.sleep(3600)
+            return piece
 
         async def close():
             seen["closed"] += 1
@@ -134,6 +138,23 @@ def test_failed_start_lets_the_next_viewer_start_again(tls_files, tmp_path):
             assert [v["operation"] for v in monitors(seen)] == ["start"] and cam.viewers == 1
             await cam.close_viewer()
             bot.cancel()
+    run(go())
+
+
+def test_a_viewer_leaving_a_quiet_stream_ends_the_monitor_at_once(tls_files, tmp_path):
+    """After a monitor end the robot sends nothing more. A viewer that leaves then is released at once, not when the
+    hub read times out (RT_READ_TIMEOUT): until then the hub's puller holds the robot's one video connection."""
+    async def go():
+        async with fake_hub(pieces=0, quiet=True) as (url, hub):
+            async with app_ctx(tls_files, tmp_path, camera_pin=PIN, rt_url=url) as (app, c, _, _):
+                seen = []
+                bot = asyncio.create_task(robot_side(app, c, seen))
+                status, _, r, w = await open_flv(app)
+                assert status == 200 and await r.readexactly(len(FLV)) == FLV
+                w.close()  # the viewer leaves while the hub sends nothing
+                await until(lambda: len(monitors(seen)) == 2, timeout=3)
+                assert app.camera.viewers == 0
+                bot.cancel()
     run(go())
 
 

@@ -90,5 +90,5 @@ class Flv:
                 return await asyncio.wait_for(proc.stdout.read(httpd.CHUNK), READ_TIMEOUT)
             except TimeoutError:
                 return b""
-        return 200, httpd.Stream(read, close, first), \
+        return 200, httpd.Stream(read, close, first, live=True), \
             {"Content-Type": "video/x-flv", "Cache-Control": "no-cache"}

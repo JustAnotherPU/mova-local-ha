@@ -271,6 +271,31 @@ def test_live_flv_streams_the_puller_and_stops_it(tmp_path, hub_files, monkeypat
     run(go())
 
 
+def test_live_flv_stops_a_quiet_puller_as_soon_as_the_viewer_leaves(tmp_path, hub_files, monkeypatch):
+    """After a monitor end the robot sends nothing more: the puller is stopped when the viewer leaves, not at the
+    read timeout, so that it does not hold the robot's one video connection."""
+    fake_puller(tmp_path, monkeypatch, "sys.stdout.buffer.write(b'FLV\\x01' + b'x' * 100); sys.stdout.flush()\n"
+                                       "time.sleep(3600)\n")
+
+    async def go():
+        h = await started(make_cfg(tmp_path, hub_files))
+        try:
+            h.hub.broker.on_publish(f"$thing/up/property/{PK}/{DN}",
+                                    json.dumps({"params": {"_sys_xp2p_info": INFO}}).encode())
+            status, _, r, w = await flv_get(h.flv_port, "/live.flv")
+            assert status == 200 and (await r.readexactly(104)).startswith(b"FLV\x01")
+            w.close()  # the viewer leaves while the puller sends nothing
+            log = tmp_path / "puller.log"
+            for _ in range(100):
+                if "TERM" in log.read_text():
+                    break
+                await asyncio.sleep(0.02)
+            assert "TERM" in log.read_text()
+        finally:
+            await h.hub.stop()
+    run(go())
+
+
 def test_live_flv_502_when_the_puller_gives_nothing(tmp_path, hub_files, monkeypatch):
     fake_puller(tmp_path, monkeypatch, "sys.exit(3)\n")
 
