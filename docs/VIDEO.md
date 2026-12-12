@@ -149,7 +149,7 @@ Our client, `python -m mova_local.hub.xnet` [observed; runs against the robot si
   - `GET /live.flv`:
     - return 503 if no `_sys_xp2p_info` is stored yet;
     - otherwise start the puller (our client) and wait for the first chunk: 502 if none;
-    - then `200 video/x-flv`, `Cache-Control: no-cache`, streamed until either side closes;
+    - then `200 video/x-flv`, `Cache-Control: no-cache`, streamed until either side closes. A client that leaves is noticed at once, not at the next write: after a monitor end the robot sends nothing more, and the puller would otherwise hold the robot's one connection until its 15 s stall, the robot acknowledging it about 100 times a second, so that a viewer opening then got no video [observed 12/12];
     - terminate the puller, kill it after 5 s.
   - `GET /status`: `{"xp2p_info": bool, "age_s": <seconds since last report or null>}`.
   - A source-IP allowlist is hard-coded today. Make it configurable.
