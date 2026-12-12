@@ -22,6 +22,10 @@ import time
 from . import client, wire
 
 STALL = 15.0  # inferred: give up after 15 s without data
+# observed 12/12 (V50, fw 4.3.9): a robot that will answer the video request answers it at once ("200 OK" 8 ms after
+# the request, first FLV bytes within 0.1 s). One asked before its video service is ready is never answered on that
+# connection. Without an answer by then, stop, so that the caller opens a fresh connection (camera.RT_ATTEMPTS).
+ANSWER_WAIT = 1.0
 STATUS_TIMEOUT = 10.0  # inferred
 TAIL = 1.5  # let the tail play before closing
 JOB_MAX = 4 * 1024 * 1024  # a talk job on stdin; the hub's /talk takes no more
@@ -124,7 +128,8 @@ async def pull(info, agent_ip, pk, dn, out=None, talk=False):
     err("[event] ready")
     pipe = await pipe_writer() if out is None else None
     out = out if out is not None else sys.stdout.buffer
-    last, reason, jobs = time.monotonic(), "stalled", None
+    last, reason, jobs, resp, first = time.monotonic(), "stalled", None, None, None
+    asked = last
     try:
         resp = client.live_request(s)
         err("recv started")
@@ -133,12 +138,19 @@ async def pull(info, agent_ip, pk, dn, out=None, talk=False):
         stopper = asyncio.ensure_future(stop.wait())
         while True:
             get = asyncio.ensure_future(resp.body.get())
-            done, _ = await asyncio.wait({get, stopper, s.closed}, timeout=max(0.0, STALL - (time.monotonic() - last)),
+            now = time.monotonic()
+            wait = STALL - (now - last)
+            if not resp.status.done():
+                wait = min(wait, ANSWER_WAIT - (now - asked))
+            done, _ = await asyncio.wait({get, stopper, s.closed}, timeout=max(0.0, wait),
                                          return_when=asyncio.FIRST_COMPLETED)
             if get not in done:
                 get.cancel()
-                reason = "signal" if stopper in done else "peer closed" if s.closed in done else "stalled"
+                reason = "signal" if stopper in done else "peer closed" if s.closed in done else \
+                    "stalled" if resp.status.done() else "no answer"
                 break
+            if first is None:
+                first = time.monotonic() - asked
             piece = get.result()
             if piece is None:
                 reason = "stream end"
@@ -166,7 +178,10 @@ async def pull(info, agent_ip, pk, dn, out=None, talk=False):
             jobs.cancel()
             await asyncio.wait([jobs])  # a job in flight closes its stream and prints its line first
         s.close()
-        err(f"end stop={int(reason != 'stalled')} reason={reason} idle={int(time.monotonic() - last)}s")
+        status = resp.status.result() if resp is not None and resp.status.done() else "none"
+        data = "none" if first is None else f"{int(first * 1000)}ms"
+        err(f"end stop={int(reason not in ('stalled', 'no answer'))} reason={reason} idle={int(time.monotonic() - last)}s "
+            f"status={status} first_data={data}")
     return 0
 
 

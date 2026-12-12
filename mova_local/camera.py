@@ -61,7 +61,12 @@ CALL_ERRORS = (RobotOffline, RobotError, TimeoutError, Denied)
 KEEPALIVE = 20.0
 RT_CONNECT_TIMEOUT = 5.0
 RT_READ_TIMEOUT = 20.0
-RT_ATTEMPTS = 2  # live 06/12: a cold first pull after an idle spell often gets no video; the next one streams
+# live 12/12 (V50, fw 4.3.9): after a monitor start the robot's video service takes ~1 s (camera used a minute ago) to
+# ~15 s (cold) before it answers. A pull asked before that is never answered on its connection; a fresh pull after
+# it streams at once. The hub ends an unanswered pull after ~1 s (xnet ANSWER_WAIT), so pulls are repeated, on the
+# same monitor, until one streams. No new pull after RT_TOTAL: Home Assistant gives a stream source 30 s.
+RT_ATTEMPTS = 25
+RT_TOTAL = 24.0
 # PLAN3 B1: {code, fail, pin_check}; while it holds, no PIN verify is sent. PIN-equivalent (pin_check falls to 10^4
 # guesses for a 4-digit PIN), so it is written 0600 like setup.json (Store.write_atomic).
 PIN_LATCH = "pin_latch.json"
@@ -774,6 +779,7 @@ class Camera:
                 closed.append(True)
                 await asyncio.shield(self.close_viewer())  # always close, even when the response is cancelled
         try:
+            started = self._clock()
             for attempt in range(RT_ATTEMPTS):
                 try:
                     status, reader, writer = await self._upstream()
@@ -782,10 +788,13 @@ class Camera:
                     await close()
                     log.warning("hub not reachable: %s", type(e).__name__)
                     return 502, {"error": "hub not reachable"}, {}
-                if status != 502 or attempt == RT_ATTEMPTS - 1:
+                if status != 502 or attempt == RT_ATTEMPTS - 1 or self._clock() - started >= RT_TOTAL:
                     break
                 writer.close()  # 502 = the puller got no video: retry on the same open monitor
-                log.info("real-time video: no data on the first pull, retrying once")
+                log.debug("real-time video: no video on pull %d, retrying", attempt + 1)
+            if attempt:
+                log.info("real-time video: %s after %d pulls, %.1f s", "streaming" if status == 200 else "no video",
+                         attempt + 1, self._clock() - started)
         except BaseException:  # live 06/12: a caller's timeout cancelled this wait and the viewer was never released
             await close()
             raise

@@ -19,6 +19,25 @@ log = logging.getLogger(__name__)
 
 FIRST_CHUNK = 18.0  # inferred: the puller gives up after 15 s; answer before the add-on's 20 s read timeout
 READ_TIMEOUT = 20.0  # inferred: the puller stops itself after 15 s without data
+# observed 12/12 (V50, fw 4.3.9): the robot sometimes streams its microphone only (AAC tags, no video tag; Home
+# Assistant: "Stream has no video"). The first video tag comes within a second of the first bytes; without one by
+# then, this is not the video: 502, and the add-on pulls again.
+VIDEO_WAIT = 4.0
+HEAD_MAX = 4 * 1024 * 1024
+
+
+def has_video(buf):
+    """True once buf (the stream from its first byte) holds a video tag, False if not yet, None if it is not FLV."""
+    if len(buf) < 13:
+        return False
+    if buf[:3] != b"FLV":
+        return None
+    off = 13
+    while off + 11 <= len(buf):
+        if buf[off] & 0x1F == 9:
+            return True
+        off += 11 + int.from_bytes(buf[off + 1:off + 4], "big") + 4
+    return False
 
 
 def puller(cfg, info, agent_port):
@@ -64,8 +83,21 @@ class Flv:
             first = b""
         if not first:
             await end(proc)
-            log.warning("the puller gave no data (exit %s)", proc.returncode)
+            log.debug("the puller gave no data (exit %s)", proc.returncode)  # expected while the robot starts up
             return 502, {"error": "no video from the robot"}, {}
+        head, deadline = bytearray(first), asyncio.get_running_loop().time() + VIDEO_WAIT
+        while has_video(head) is False and len(head) < HEAD_MAX:
+            left = deadline - asyncio.get_running_loop().time()
+            try:
+                piece = await asyncio.wait_for(proc.stdout.read(httpd.CHUNK), left) if left > 0 else b""
+            except TimeoutError:
+                piece = b""
+            if not piece:
+                await end(proc)
+                log.warning("the robot sent no video in its first %.0f s (audio only, %d bytes)", VIDEO_WAIT, len(head))
+                return 502, {"error": "no video from the robot (audio only)"}, {}
+            head += piece
+        first = bytes(head)
         if self.talk is not None:
             self.talk.live = live  # video flows: talk now rides this connection
 

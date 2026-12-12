@@ -282,3 +282,63 @@ def test_mapprobe_keeps_its_peers(tmp_path, peer, status):
 
 
 from types import SimpleNamespace  # noqa: E402
+
+
+# --- a streamed response ends when its client leaves, even while the source sends nothing ---
+async def _serve_stream(handler):
+    server = await httpd.serve("127.0.0.1", 0, handler)
+    return server, server.sockets[0].getsockname()[1]
+
+
+def test_quiet_stream_closes_when_the_client_leaves():
+    async def main():
+        closed = asyncio.Event()
+
+        async def read():
+            await asyncio.sleep(3600)  # a source that went quiet (live video after "monitor end")
+            return b""
+
+        async def close():
+            closed.set()
+
+        async def handler(req):
+            return 200, httpd.Stream(read, close, b"first"), {"Content-Type": "video/x-flv"}
+
+        server, port = await _serve_stream(handler)
+        try:
+            r, w = await asyncio.open_connection("127.0.0.1", port)
+            w.write(b"GET /live.flv HTTP/1.1\r\nHost: x\r\n\r\n")
+            await w.drain()
+            await r.readuntil(b"first")
+            w.close()
+            await asyncio.wait_for(closed.wait(), 2)  # before: only at the source's own timeout
+        finally:
+            await httpd.stop(server)
+    run(main())
+
+
+def test_stream_still_delivers_every_piece_to_a_client_that_stays():
+    async def main():
+        pieces = [b"b", b"c", b""]
+
+        async def read():
+            await asyncio.sleep(0.01)
+            return pieces.pop(0)
+
+        async def close():
+            pass
+
+        async def handler(req):
+            return 200, httpd.Stream(read, close, b"a"), {"Content-Type": "video/x-flv"}
+
+        server, port = await _serve_stream(handler)
+        try:
+            r, w = await asyncio.open_connection("127.0.0.1", port)
+            w.write(b"GET /live.flv HTTP/1.1\r\nHost: x\r\n\r\n")
+            await w.drain()
+            data = await r.read()
+            assert data.endswith(b"\r\n\r\nabc")
+            w.close()
+        finally:
+            await httpd.stop(server)
+    run(main())

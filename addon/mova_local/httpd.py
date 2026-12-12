@@ -151,14 +151,40 @@ def response(status, body, headers=None, keep_alive=True):
     return _head(status, headers, keep_alive, len(raw)) + raw
 
 
-async def _stream(writer, status, body, headers, head_only):
+async def _stream(writer, status, body, headers, head_only, reader=None):
     async with contextlib.aclosing(body):
         writer.write(_head(status, headers, False))  # inferred: no length known, so the close ends the body
         await writer.drain()
-        if not head_only:
+        if head_only:
+            return
+        if reader is None:
             async for piece in body:
                 writer.write(piece)
                 await writer.drain()
+            return
+        # The client leaving ends the stream at once. Waiting for the next write to fail is not enough: when the
+        # source has gone quiet (live video after "monitor end"), no write comes, and the body's close (which stops
+        # the robot connection) would wait for the source's own timeout. A streamed GET sends nothing more, so any
+        # end of the read side (EOF, reset, or stray bytes) means the client is done.
+        gone = asyncio.ensure_future(reader.read(1))
+        pieces = aiter(body)
+        try:
+            while True:
+                nxt = asyncio.ensure_future(anext(pieces))
+                await asyncio.wait({nxt, gone}, return_when=asyncio.FIRST_COMPLETED)
+                if not nxt.done():
+                    nxt.cancel()
+                    await asyncio.gather(nxt, return_exceptions=True)
+                    return
+                try:
+                    piece = nxt.result()
+                except StopAsyncIteration:
+                    return
+                writer.write(piece)
+                await writer.drain()
+        finally:
+            gone.cancel()
+            await asyncio.gather(gone, return_exceptions=True)
 
 
 def _parse_head(head):
@@ -201,7 +227,7 @@ async def _handle(reader, writer, handler):
             except (asyncio.LimitOverrunError, ValueError, BadRequest):
                 status, body, headers, keep = 400, {"error": "bad request"}, {}, False
             if isinstance(body, Stream):
-                await _stream(writer, status, body, headers, head.startswith(b"HEAD "))
+                await _stream(writer, status, body, headers, head.startswith(b"HEAD "), reader)
                 return
             out = response(status, body, headers, keep)
             if head.startswith(b"HEAD "):
