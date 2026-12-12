@@ -23,7 +23,7 @@ SECRET_TEXT = base64.b64encode(KEY).decode()
 
 @pytest.fixture(autouse=True)
 def quick_configure(monkeypatch):
-    monkeypatch.setattr(hubmqtt, "CONFIGURE_DELAY", 0.05)
+    monkeypatch.setattr(hubmqtt, "CONFIGURE_DELAY", 0.4)
 
 
 async def started(cfg):
@@ -189,6 +189,22 @@ def test_configure_p2p_after_the_time_request_once_per_session(tmp_path, hub_fil
                     {"method": "configureP2PReply", "clientToken": "mova-local", "code": 0}).encode()))
                 await asyncio.sleep(0.1)
                 assert state.exists() == (mode == "on")  # "on" is remembered, a taken reset forgets it
+            w.close()
+        finally:
+            await hub.stop()
+    run(go())
+
+
+
+def test_configure_p2p_without_a_time_request(tmp_path, hub_files):
+    async def go():
+        hub = await started(make_cfg(tmp_path, hub_files, gateway="on", gateway_port=0))
+        try:
+            r, w = await sdk_session(hub)
+            got = await packets(r, 1)
+            assert got[0].topic == f"$video/down/service/{PK}/{DN}"
+            assert json.loads(got[0].payload)["method"] == "configureP2P"
+            assert len(await time_request(r, w)) == 1
             w.close()
         finally:
             await hub.stop()

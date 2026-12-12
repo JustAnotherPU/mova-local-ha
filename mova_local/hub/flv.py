@@ -57,11 +57,11 @@ class Flv:
         if addr is None:
             return None
         peer = xinfo.peer_name((self.cfg.stun_ips[0], self.agent_port), addr)
-        log.info("no xp2p report from the robot; using its STUN address, port %s", addr[1])
+        log.info("using the robot's STUN address, port %s", addr[1])
         return xinfo.encrypt_info(peer, self.cfg.product_key, self.cfg.device_name)
 
     async def _live(self):
-        info = self.broker.xp2p_info or self._info_from_stun()
+        info = self.broker.xp2p_info if self.stun is None else self._info_from_stun()
         if info is None:
             return 503, {"error": "no xp2p info from the robot yet"}, {}
         proc = await asyncio.create_subprocess_exec(*puller(self.cfg, info, self.agent_port),

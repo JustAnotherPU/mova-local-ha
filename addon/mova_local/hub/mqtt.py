@@ -158,10 +158,8 @@ class TxBroker:
                 if pkt.packet_id in s.qos2_in:
                     return True
                 s.qos2_in.add(pkt.packet_id)
-            if pkt.topic == f"$sys/operation/{self.pk}/{self.dn}" and self.gateway is not None \
-                    and not getattr(s, "gateway_sent", False):
-                s.gateway_sent = True
-                asyncio.get_running_loop().call_later(CONFIGURE_DELAY, self._configure, s)
+            if pkt.topic == f"$sys/operation/{self.pk}/{self.dn}":
+                self._arm(s)
             try:
                 self.on_publish(pkt.topic, pkt.payload)
             except Exception:
@@ -174,6 +172,8 @@ class TxBroker:
             for f, q in pkt.topics:
                 s.subs[f] = q
             w.write(m.build_suback(pkt.packet_id, [q for _, q in pkt.topics]))
+            if f"$video/down/service/{self.pk}/{self.dn}" in s.subs:
+                self._arm(s)
         elif isinstance(pkt, m.Unsubscribe):
             for f in pkt.topics:
                 s.subs.pop(f, None)
@@ -185,6 +185,11 @@ class TxBroker:
         else:
             raise m.ProtocolError("packet type not accepted from a client")
         return True
+
+    def _arm(self, s):
+        if self.gateway is not None and not getattr(s, "gateway_sent", False):
+            s.gateway_sent = True
+            asyncio.get_running_loop().call_later(CONFIGURE_DELAY, self._configure, s)
 
     def _configure(self, s):
         """Once per session (the robot saves it to flash), never right after the SUBACK (CONFIGURE_DELAY)."""

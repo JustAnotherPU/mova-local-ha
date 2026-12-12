@@ -8,6 +8,7 @@ import socket
 import ssl
 import struct
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,7 @@ import mova_local.hub as hubpkg
 from mova_local.hub import HubConfig, HubConfigError, decode_secret, load, read_secret, start_embedded, stun
 from mova_local.hub import flv as flvmod
 from mova_local.hub.mqtt import find_xp2p, psk_context, psk_selftest
+from mova_local.hub.xnet import info as xinfo
 
 pytestmark = pytest.mark.skipif(not hasattr(ssl.SSLContext, "set_psk_server_callback"),
                                 reason="TLS-PSK needs Python 3.13+")
@@ -280,6 +282,52 @@ def test_live_flv_502_when_the_puller_gives_nothing(tmp_path, hub_files, monkeyp
             status, _, _, w = await flv_get(h.flv_port, "/live.flv")
             assert status == 502
             w.close()
+        finally:
+            await h.hub.stop()
+    run(go())
+
+
+def robot_at(hub, port):
+    hub.stun._robot_seen = {("192.0.2.7", port): time.monotonic()}
+
+
+def report(hub, port):
+    peer = xinfo.peer_name(("127.0.0.1", 20002), ("192.0.2.7", port))
+    hub.broker.note_xp2p(xinfo.encrypt_info(peer, PK, DN))
+
+
+def pulled_ports(tmp_path):
+    log = tmp_path / "puller.log"
+    return [xinfo.peer_addrs(xinfo.decrypt_info(json.loads(x)["argv"][0], PK, DN))[1][1]
+            for x in (log.read_text().splitlines() if log.exists() else []) if x != "TERM"]
+
+
+def test_the_live_stun_address_replaces_a_kept_report(tmp_path, hub_files, monkeypatch):
+    fake_puller(tmp_path, monkeypatch, "sys.stdout.buffer.write(b'FLV'); sys.stdout.flush()\n")
+
+    async def go():
+        h = await started(make_cfg(tmp_path, hub_files, xp2p_from_stun=True))
+        try:
+            report(h.hub, 4001)
+            assert (await flv_get(h.flv_port, "/live.flv"))[0] == 503
+            robot_at(h.hub, 4002)
+            assert (await flv_get(h.flv_port, "/live.flv"))[0] == 200
+            assert pulled_ports(tmp_path) == [4002]
+        finally:
+            await h.hub.stop()
+    run(go())
+
+
+def test_without_the_stun_option_the_report_is_used(tmp_path, hub_files, monkeypatch):
+    fake_puller(tmp_path, monkeypatch, "sys.stdout.buffer.write(b'FLV'); sys.stdout.flush()\n")
+
+    async def go():
+        h = await started(make_cfg(tmp_path, hub_files))
+        try:
+            report(h.hub, 4001)
+            robot_at(h.hub, 4002)
+            assert (await flv_get(h.flv_port, "/live.flv"))[0] == 200
+            assert pulled_ports(tmp_path) == [4001]
         finally:
             await h.hub.stop()
     run(go())
