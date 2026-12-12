@@ -8,6 +8,7 @@ import pathlib
 import signal
 import struct
 import sys
+import time
 
 import pytest
 
@@ -319,3 +320,37 @@ def test_live_without_stdin_is_a_plain_pull(lan_loopback):
 
     rc, got, errs = asyncio.run(with_device(run, flv=fake_flv(body=1000), endless=True))
     assert rc == 0 and got.startswith(b"FLV") and "reason=signal" in errs and "talk " not in errs
+
+
+# --- the robot does not answer a video request made before its video service is ready ---
+def test_pull_stops_soon_when_the_robot_never_answers(lan_loopback, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "ANSWER_WAIT", 0.5)
+    monkeypatch.setattr(Device, "_deliver", lambda self, data: None)  # handshake done, request ignored
+
+    async def run(d, agent):
+        out, t0 = io.BytesIO(), time.monotonic()
+        rc = await cli.pull(d.info, agent, PK, DN, out=out)
+        took = time.monotonic() - t0
+        await asyncio.sleep(0.1)
+        return rc, out.getvalue(), took, d
+
+    rc, got, took, d = asyncio.run(with_device(run))
+    errs = capsys.readouterr().err
+    assert rc == 0 and got == b""
+    assert took < 3, took  # not STALL (15 s)
+    assert "reason=no answer" in errs and "status=none" in errs
+    assert d.closed.done()  # the robot is told the connection is over
+
+
+def test_pull_reports_the_answer_and_first_data(lan_loopback, capsys):
+    flv = b"FLV\x01\x05\0\0\0\x09\0\0\0\0" + bytes(5000)
+
+    async def run(d, agent):
+        out = io.BytesIO()
+        rc = await cli.pull(d.info, agent, PK, DN, out=out)
+        return rc, out.getvalue()
+
+    rc, got = asyncio.run(with_device(run, flv=flv))
+    errs = capsys.readouterr().err
+    assert rc == 0 and got == flv
+    assert "status=200" in errs and "first_data=" in errs and "first_data=none" not in errs

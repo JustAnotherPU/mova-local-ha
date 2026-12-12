@@ -330,14 +330,33 @@ def test_a_cold_start_502_is_retried_once_on_the_same_monitor(tls_files, tmp_pat
     run(go())
 
 
-def test_a_502_twice_gives_502_and_ends_the_monitor(tls_files, tmp_path):
+def test_a_502_on_every_try_gives_502_and_ends_the_monitor(tls_files, tmp_path):
     async def go():
         async with fake_hub(status=502) as (url, hub):
             async with app_ctx(tls_files, tmp_path, camera_pin=PIN, rt_url=url) as (app, c, _, _):
                 seen = []
                 bot = asyncio.create_task(robot_side(app, c, seen))
                 status, _, _, w = await open_flv(app)
-                assert status == 502 and hub["requests"] == 2
+                assert status == 502 and hub["requests"] == camera.RT_ATTEMPTS
+                assert [v["operation"] for v in monitors(seen)] == ["start", "end"] and app.camera.viewers == 0
+                w.close()
+                bot.cancel()
+    run(go())
+
+
+def test_no_pull_after_rt_total_counting_the_dreame_wait_for_the_hub(tls_files, tmp_path, monkeypatch):
+    """A Dreame robot's video SDK reaches the hub only after the monitor start (hub 503, retried every 2 s). That
+    wait counts in RT_TOTAL: Home Assistant's 30 s run from the request, not from the first pull."""
+    monkeypatch.setattr(camera, "RT_TOTAL", 1.0)
+
+    async def go():
+        async with fake_hub(first=503, status=502) as (url, hub):
+            async with app_ctx(tls_files, tmp_path, camera_pin=PIN, rt_url=url) as (app, c, _, _):
+                app.camera.tx_channel = "PK/DN"
+                seen = []
+                bot = asyncio.create_task(robot_side(app, c, seen))
+                status, _, _, w = await open_flv(app)
+                assert status == 502 and hub["requests"] == 2  # the 503, then one pull: 2 s gone already
                 assert [v["operation"] for v in monitors(seen)] == ["start", "end"] and app.camera.viewers == 0
                 w.close()
                 bot.cancel()
