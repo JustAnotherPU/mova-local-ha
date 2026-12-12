@@ -309,14 +309,14 @@ def test_a_cold_start_502_is_retried_once_on_the_same_monitor(tls_files, tmp_pat
     run(go())
 
 
-def test_a_502_twice_gives_502_and_ends_the_monitor(tls_files, tmp_path):
+def test_a_502_on_every_try_gives_502_and_ends_the_monitor(tls_files, tmp_path):
     async def go():
         async with fake_hub(status=502) as (url, hub):
             async with app_ctx(tls_files, tmp_path, camera_pin=PIN, rt_url=url) as (app, c, _, _):
                 seen = []
                 bot = asyncio.create_task(robot_side(app, c, seen))
                 status, _, _, w = await open_flv(app)
-                assert status == 502 and hub["requests"] == 2
+                assert status == 502 and hub["requests"] == camera.RT_ATTEMPTS  # patched: more, shorter tries
                 assert [v["operation"] for v in monitors(seen)] == ["start", "end"] and app.camera.viewers == 0
                 w.close()
                 bot.cancel()
