@@ -71,6 +71,7 @@ class HubConfig:
     passthrough: str = ""  # host:port for other 8883 peers (C4); "" = they are closed
     psk_hint: str = "tx"  # [inferred] the identity hint of the working setup; "" = none (Q3)
     log_level: str = "info"
+    xp2p_from_stun: bool = False  # Dreame: the robot never publishes xp2p info
     gateway: str = "off"  # VIDEO §5.8: "on" = answer the SDK's gateway calls here, "reset" = undo that, "off"
     gateway_port: int = GATEWAY_PORT  # 0 only in tests
     gateway_state: str = ""  # file kept while the robot holds our "on" setting; "" = not tracked
@@ -109,6 +110,7 @@ CHECKS = {
     "passthrough": lambda v: v == "" or _passthrough(v),
     "psk_hint": lambda v: isinstance(v, str) and len(v) <= 128 and v.isascii() and v.isprintable(),
     "log_level": lambda v: v in ("debug", "info", "warning", "error"),
+    "xp2p_from_stun": lambda v: type(v) is bool,
     "gateway": lambda v: v in gateway.MODES,
     "gateway_state": lambda v: isinstance(v, str),
     # 0 = any free port: tests and start_embedded only; load() refuses it
@@ -273,8 +275,10 @@ async def start_embedded(cfg, secret, *, mqtt_host=None):
         hub.stun, _ = await stun.start(cfg.stun_ips, cfg.stun_port, cfg.device_ip or None, hub._lost, hub.udp)
         what = f"hub HTTP port {cfg.http_host}:{cfg.flv_port}"
         agent_port = hub.udp[0].get_extra_info("sockname")[1]
-        hub.flv = await httpd.serve(cfg.http_host, cfg.flv_port,
-                                    Flv(cfg, hub.broker, agent_port, Talk(cfg, hub.broker, agent_port)).handle)
+        flv = Flv(cfg, hub.broker, agent_port, Talk(cfg, hub.broker, agent_port))
+        if cfg.xp2p_from_stun:
+            flv.stun = hub.stun
+        hub.flv = await httpd.serve(cfg.http_host, cfg.flv_port, flv.handle)
     except OSError as e:
         await hub._close("failed", f"real-time video off: the {what} could not open ({e.strerror or type(e).__name__})")
         return hub

@@ -6,6 +6,7 @@ import ipaddress
 import logging
 import socket
 import struct
+import time
 
 log = logging.getLogger(__name__)
 
@@ -15,6 +16,7 @@ FORWARD = b"\x06\xfc"
 # inferred: robot and client share a LAN agent IP (§5.5), so a forward only ever goes to a LAN peer
 LAN = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16"))
 LOOPBACK = ipaddress.ip_network("127.0.0.0/8")  # our own p2p client on this host
+ROBOT_FRESH = 25.0  # the robot sends keepalives every 10 s
 MAX_ROUTES = 256  # inferred: far more peers than one robot and its clients use
 
 
@@ -49,8 +51,27 @@ def _ip(text):
 
 class Agent:
     def __init__(self, device_ip=None):
+        self._robot_seen = {}  # (ip, port) -> last seen
+        self._probes = set()  # NAT probe ports, not the video socket
         self.routes = {}  # peer address -> transport that peer last used for STUN
         self.robot = _ip(device_ip) if device_ip else None
+
+    @property
+    def robot_addr(self):
+        """The robot's video socket: the newest fresh one, or None."""
+        now = time.monotonic()
+        live = [(t, a) for a, t in self._robot_seen.items() if now - t < ROBOT_FRESH and a not in self._probes]
+        return max(live)[1] if live else None
+
+    def _note_robot(self, addr, probe):
+        now = time.monotonic()
+        for old in [a for a, t in self._robot_seen.items() if now - t >= ROBOT_FRESH]:
+            del self._robot_seen[old]
+        self._robot_seen[addr] = now
+        if probe:
+            if len(self._probes) >= MAX_ROUTES:
+                self._probes.clear()
+            self._probes.add(addr)
 
     def allowed(self, src):
         ip = _ip(src)
@@ -63,6 +84,8 @@ class Agent:
             return
         answer = reply(data, addr, local)
         if answer is not None:
+            if self.robot is not None and _ip(addr[0]) == self.robot:
+                self._note_robot(addr, probe=len(data) > 20)
             self.routes.pop(addr, None)  # re-insert: the dict's order is oldest STUN use first
             self.routes[addr] = transport
             if len(self.routes) > MAX_ROUTES:

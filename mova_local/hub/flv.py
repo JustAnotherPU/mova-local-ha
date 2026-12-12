@@ -11,6 +11,7 @@ import logging
 import os
 import sys
 
+from .xnet import info as xinfo
 from .. import httpd
 from ..broker import _peer_ip
 from .talk import ROOT, LiveTalk, end
@@ -27,6 +28,8 @@ def puller(cfg, info, agent_port):
 
 
 class Flv:
+    stun = None  # set with xp2p_from_stun
+
     def __init__(self, cfg, broker, agent_port=None, talk=None):
         self.cfg, self.broker, self.talk = cfg, broker, talk
         self.agent_port = agent_port or cfg.stun_port
@@ -49,8 +52,16 @@ class Flv:
             return await self._live()
         return 404, {"error": "not found"}, {}
 
+    def _info_from_stun(self):
+        addr = self.stun.robot_addr if self.stun is not None else None
+        if addr is None:
+            return None
+        peer = xinfo.peer_name((self.cfg.stun_ips[0], self.agent_port), addr)
+        log.info("using the robot's STUN address, port %s", addr[1])
+        return xinfo.encrypt_info(peer, self.cfg.product_key, self.cfg.device_name)
+
     async def _live(self):
-        info = self.broker.xp2p_info
+        info = self.broker.xp2p_info if self.stun is None else self._info_from_stun()
         if info is None:
             return 503, {"error": "no xp2p info from the robot yet"}, {}
         proc = await asyncio.create_subprocess_exec(*puller(self.cfg, info, self.agent_port),

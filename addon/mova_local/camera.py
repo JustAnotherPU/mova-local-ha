@@ -56,6 +56,7 @@ FFMPEG = "ffmpeg"  # external binary, found on PATH at run time
 SPS = b"\x00\x00\x00\x01\x67"
 _NAL = re.compile(rb"\x00\x00\x01(.)", re.S)  # emulation prevention keeps 00 00 01 out of NAL payloads
 _SEGMENT = re.compile(r"s(0|[1-9][0-9]{0,9})\.ts")
+XP2P_WAIT = 20.0  # X50: its video SDK reaches the hub only after monitor start
 CALL_ERRORS = (RobotOffline, RobotError, TimeoutError, Denied)
 # VIDEO §5.7
 KEEPALIVE = 20.0
@@ -182,6 +183,8 @@ def child_env():
 
 
 class Camera:
+    tx_channel = ""  # Dreame: "<product key>/<device name>"
+
     def __init__(self, robot, store, pin, rt_url="", clock=time.monotonic, wall=time.time):
         check_rt_url(rt_url)
         self.robot, self.store, self.pin, self.rt_url = robot, store, pin, rt_url
@@ -679,9 +682,13 @@ class Camera:
             try:
                 session = new_session()
                 await self.unlock(session)
-                # inferred: random values; locally unused, but the robot needs them non-empty
-                extra = {"token": secrets.token_hex(16), "channelId": secrets.token_hex(8),
-                         "encryptionKey": secrets.token_hex(16)}
+                if self.tx_channel:
+                    # observed: the Dreame app's start
+                    extra = {"token": "tx", "channelId": self.tx_channel}
+                else:
+                    # inferred: random values; locally unused, but the robot needs them non-empty
+                    extra = {"token": secrets.token_hex(16), "channelId": secrets.token_hex(8),
+                             "encryptionKey": secrets.token_hex(16)}
                 self._rt = (session, extra)
                 result = await self._act(1, 1, {"operType": "monitor", "operation": "start", **extra,
                                                 "session": session})
@@ -774,7 +781,8 @@ class Camera:
                 closed.append(True)
                 await asyncio.shield(self.close_viewer())  # always close, even when the response is cancelled
         try:
-            for attempt in range(RT_ATTEMPTS):
+            attempt, deadline = 0, time.monotonic() + (XP2P_WAIT if self.tx_channel else 0)
+            while True:
                 try:
                     status, reader, writer = await self._upstream()
                 except (OSError, TimeoutError, ValueError, IndexError, asyncio.IncompleteReadError,
@@ -782,8 +790,13 @@ class Camera:
                     await close()
                     log.warning("hub not reachable: %s", type(e).__name__)
                     return 502, {"error": "hub not reachable"}, {}
+                if status == 503 and time.monotonic() < deadline:
+                    writer.close()
+                    await asyncio.sleep(2)
+                    continue
                 if status != 502 or attempt == RT_ATTEMPTS - 1:
                     break
+                attempt += 1
                 writer.close()  # 502 = the puller got no video: retry on the same open monitor
                 log.info("real-time video: no data on the first pull, retrying once")
         except BaseException:  # live 06/12: a caller's timeout cancelled this wait and the viewer was never released

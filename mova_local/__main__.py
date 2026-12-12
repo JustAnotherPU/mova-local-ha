@@ -434,7 +434,8 @@ async def start_hub(cfg, bind, state=""):
         secret = b""  # start_embedded then fails by name ("secret"), never by value
     hcfg = hub.HubConfig(product_key=cfg.tx_product_key, device_name=cfg.tx_device_name, device_secret_file="",
                          stun_ips=[cfg.advertise_host], device_ip=cfg.device_ip, passthrough=cfg.hub_passthrough,
-                         log_level=cfg.log_level, gateway=cfg.hub_gateway, gateway_state=state)
+                         log_level=cfg.log_level, xp2p_from_stun=cfg.vendor == "dreame",
+                         gateway=cfg.hub_gateway, gateway_state=state)
     return await hub.start_embedded(hcfg, secret, mqtt_host=bind)
 
 
@@ -597,6 +598,8 @@ async def start(cfg, root, host=None):
     robot.firmware, robot.remember_firmware = store.last_firmware() or cfg.robot_firmware or None, store.remember_firmware
     store.firmware = lambda: robot.firmware  # R22: pwd_proven holds for this firmware only
     app.camera = camera = Camera(robot, store, cfg.camera_pin, cfg.rt_url)  # checks rt_url before anything listens
+    if cfg.vendor == "dreame" and cfg.tx_product_key and cfg.tx_device_name:
+        camera.tx_channel = f"{cfg.tx_product_key}/{cfg.tx_device_name}"
     app.forward = forward = Forward(broker, store, cfg.device_uid, cfg.device_model, cfg.region)
     robot.on_properties(forward.push_properties)
     robot.on_event(store.append_event)  # the one place events are persisted (HA-INTEGRATION §6)

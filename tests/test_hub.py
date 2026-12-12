@@ -8,6 +8,7 @@ import socket
 import ssl
 import struct
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,7 @@ import mova_local.hub as hubpkg
 from mova_local.hub import HubConfig, HubConfigError, decode_secret, load, read_secret, start_embedded, stun
 from mova_local.hub import flv as flvmod
 from mova_local.hub.mqtt import find_xp2p, psk_context, psk_selftest
+from mova_local.hub.xnet import info as xinfo
 
 pytestmark = pytest.mark.skipif(not hasattr(ssl.SSLContext, "set_psk_server_callback"),
                                 reason="TLS-PSK needs Python 3.13+")
@@ -280,6 +282,52 @@ def test_live_flv_502_when_the_puller_gives_nothing(tmp_path, hub_files, monkeyp
             status, _, _, w = await flv_get(h.flv_port, "/live.flv")
             assert status == 502
             w.close()
+        finally:
+            await h.hub.stop()
+    run(go())
+
+
+def robot_at(hub, port):
+    hub.stun._robot_seen = {("192.0.2.7", port): time.monotonic()}
+
+
+def report(hub, port):
+    peer = xinfo.peer_name(("127.0.0.1", 20002), ("192.0.2.7", port))
+    hub.broker.note_xp2p(xinfo.encrypt_info(peer, PK, DN))
+
+
+def pulled_ports(tmp_path):
+    log = tmp_path / "puller.log"
+    return [xinfo.peer_addrs(xinfo.decrypt_info(json.loads(x)["argv"][0], PK, DN))[1][1]
+            for x in (log.read_text().splitlines() if log.exists() else []) if x != "TERM"]
+
+
+def test_the_live_stun_address_replaces_a_kept_report(tmp_path, hub_files, monkeypatch):
+    fake_puller(tmp_path, monkeypatch, "sys.stdout.buffer.write(b'FLV'); sys.stdout.flush()\n")
+
+    async def go():
+        h = await started(make_cfg(tmp_path, hub_files, xp2p_from_stun=True))
+        try:
+            report(h.hub, 4001)
+            assert (await flv_get(h.flv_port, "/live.flv"))[0] == 503
+            robot_at(h.hub, 4002)
+            assert (await flv_get(h.flv_port, "/live.flv"))[0] == 200
+            assert pulled_ports(tmp_path) == [4002]
+        finally:
+            await h.hub.stop()
+    run(go())
+
+
+def test_without_the_stun_option_the_report_is_used(tmp_path, hub_files, monkeypatch):
+    fake_puller(tmp_path, monkeypatch, "sys.stdout.buffer.write(b'FLV'); sys.stdout.flush()\n")
+
+    async def go():
+        h = await started(make_cfg(tmp_path, hub_files))
+        try:
+            report(h.hub, 4001)
+            robot_at(h.hub, 4002)
+            assert (await flv_get(h.flv_port, "/live.flv"))[0] == 200
+            assert pulled_ports(tmp_path) == [4001]
         finally:
             await h.hub.stop()
     run(go())
@@ -581,6 +629,27 @@ def test_stun_drops_datagrams_from_non_lan_non_robot_sources():
                                                                     "127.0.0.1")]
     agent.datagram(t, local, _fwd("192.168.1.2"), ("203.0.113.9", 4000))  # the robot may forward
     assert t.sent[-1][1] == ("192.168.1.2", 7000)
+
+
+def test_robot_addr_is_the_newest_keepalive_and_goes_stale(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(stun.time, "monotonic", lambda: now[0])
+    agent, t = stun.Agent(device_ip="203.0.113.9"), _Sock()
+    local = ("192.0.2.5", 20002)
+    assert agent.robot_addr is None
+    agent.datagram(t, local, stun_req(), ("192.168.1.5", 4000))
+    assert agent.robot_addr is None
+    agent.datagram(t, local, stun_req(), ("203.0.113.9", 4001))
+    now[0] += 1
+    agent.datagram(t, local, stun_req() + bytes(8), ("203.0.113.9", 4002))
+    assert agent.robot_addr == ("203.0.113.9", 4001)
+    now[0] += stun.ROBOT_FRESH
+    assert agent.robot_addr is None
+    agent.datagram(t, local, stun_req(), ("203.0.113.9", 4003))
+    assert agent.robot_addr == ("203.0.113.9", 4003)
+    now[0] += 1
+    agent.datagram(t, local, stun_req(), ("203.0.113.9", 4002))
+    assert agent.robot_addr == ("203.0.113.9", 4003)
 
 
 def test_status_and_stop(tmp_path, hub_files):
