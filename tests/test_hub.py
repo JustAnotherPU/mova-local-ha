@@ -26,6 +26,8 @@ pytestmark = pytest.mark.skipif(not hasattr(ssl.SSLContext, "set_psk_server_call
 PK, DN = "PK0placeholder", "DN0placeholder"
 KEY = b"not-a-real-secret-0123"  # built here, never a real value (R6)
 INFO = "XP2P" + base64.b64encode(b"placeholder-session").decode() + "%2.4.72"
+# An FLV header and one video tag: the hub refuses a stream with no video tag in its first seconds (audio only)
+FLV_HEAD = b"FLV\x01\x05\0\0\0\x09\0\0\0\0" + bytes.fromhex("0900000500000000000000170000000000000010")
 
 
 def run(coro):
@@ -236,8 +238,31 @@ def test_stun_over_udp(tmp_path, hub_files):
     run(go())
 
 
+def test_live_flv_without_video_is_refused_and_the_puller_stopped(tmp_path, hub_files, monkeypatch):
+    """The robot sometimes answers with its microphone only: AAC tags, no video tag (V50, 12/12)."""
+    monkeypatch.setattr(flvmod, "VIDEO_WAIT", 0.5)
+    audio = bytes([8]) + (4).to_bytes(3, "big") + bytes(7) + b"\xaf\x01\0\0" + (15).to_bytes(4, "big")
+    head = b"FLV\x01\x05\0\0\0\x09\0\0\0\0"
+    fake_puller(tmp_path, monkeypatch, f"sys.stdout.buffer.write({head!r}); sys.stdout.flush()\n"
+                                       f"while True:\n    sys.stdout.buffer.write({audio!r}); sys.stdout.flush()"
+                                       "; time.sleep(0.05)\n")
+
+    async def go():
+        h = await started(make_cfg(tmp_path, hub_files))
+        try:
+            h.hub.broker.on_publish(f"$thing/up/property/{PK}/{DN}",
+                                    json.dumps({"params": {"_sys_xp2p_info": INFO}}).encode())
+            status, _, _, w = await flv_get(h.flv_port, "/live.flv")
+            assert status == 502
+            w.close()
+            assert "TERM" in (tmp_path / "puller.log").read_text()
+        finally:
+            await h.hub.stop()
+    run(go())
+
+
 def test_live_flv_streams_the_puller_and_stops_it(tmp_path, hub_files, monkeypatch):
-    fake_puller(tmp_path, monkeypatch, "sys.stdout.buffer.write(b'FLV\\x01' + b'x' * 70000); sys.stdout.flush()\n"
+    fake_puller(tmp_path, monkeypatch, f"sys.stdout.buffer.write({FLV_HEAD!r} + b'x' * 70000); sys.stdout.flush()\n"
                                 "while True:\n    time.sleep(0.05); sys.stdout.buffer.write(b'y'); sys.stdout.flush()\n")
 
     async def go():
@@ -274,7 +299,7 @@ def test_live_flv_streams_the_puller_and_stops_it(tmp_path, hub_files, monkeypat
 def test_live_flv_stops_a_quiet_puller_as_soon_as_the_viewer_leaves(tmp_path, hub_files, monkeypatch):
     """After a monitor end the robot sends nothing more: the puller is stopped when the viewer leaves, not at the
     read timeout, so that it does not hold the robot's one video connection."""
-    fake_puller(tmp_path, monkeypatch, "sys.stdout.buffer.write(b'FLV\\x01' + b'x' * 100); sys.stdout.flush()\n"
+    fake_puller(tmp_path, monkeypatch, f"sys.stdout.buffer.write({FLV_HEAD!r}); sys.stdout.flush()\n"
                                        "time.sleep(3600)\n")
 
     async def go():
@@ -283,7 +308,7 @@ def test_live_flv_stops_a_quiet_puller_as_soon_as_the_viewer_leaves(tmp_path, hu
             h.hub.broker.on_publish(f"$thing/up/property/{PK}/{DN}",
                                     json.dumps({"params": {"_sys_xp2p_info": INFO}}).encode())
             status, _, r, w = await flv_get(h.flv_port, "/live.flv")
-            assert status == 200 and (await r.readexactly(104)).startswith(b"FLV\x01")
+            assert status == 200 and await r.readexactly(len(FLV_HEAD)) == FLV_HEAD
             w.close()  # the viewer leaves while the puller sends nothing
             log = tmp_path / "puller.log"
             for _ in range(100):
@@ -328,7 +353,7 @@ def pulled_ports(tmp_path):
 
 
 def test_the_live_stun_address_replaces_a_kept_report(tmp_path, hub_files, monkeypatch):
-    fake_puller(tmp_path, monkeypatch, "sys.stdout.buffer.write(b'FLV'); sys.stdout.flush()\n")
+    fake_puller(tmp_path, monkeypatch, f"sys.stdout.buffer.write({FLV_HEAD!r}); sys.stdout.flush()\n")
 
     async def go():
         h = await started(make_cfg(tmp_path, hub_files, xp2p_from_stun=True))
@@ -344,7 +369,7 @@ def test_the_live_stun_address_replaces_a_kept_report(tmp_path, hub_files, monke
 
 
 def test_without_the_stun_option_the_report_is_used(tmp_path, hub_files, monkeypatch):
-    fake_puller(tmp_path, monkeypatch, "sys.stdout.buffer.write(b'FLV'); sys.stdout.flush()\n")
+    fake_puller(tmp_path, monkeypatch, f"sys.stdout.buffer.write({FLV_HEAD!r}); sys.stdout.flush()\n")
 
     async def go():
         h = await started(make_cfg(tmp_path, hub_files))
@@ -414,7 +439,7 @@ def test_live_flv_with_our_own_client(tmp_path, hub_files, monkeypatch):
     sys.path.insert(0, str(Path(__file__).parent))
     from xnet_device import Device
     monkeypatch.setattr(stun, "LAN", stun.LAN + (ipaddress.ip_network("127.0.0.0/8"),))
-    flv = b"FLV\x01\x05\0\0\0\x09\0\0\0\0" + bytes(range(256)) * 400
+    flv = FLV_HEAD + bytes(range(256)) * 400
 
     async def go():
         h = await started(make_cfg(tmp_path, hub_files))
@@ -770,7 +795,7 @@ def test_talk_during_live_flv_end_to_end_on_one_connection(tmp_path, hub_files, 
     async def go():
         h = await started(make_cfg(tmp_path, hub_files))
         agent = h.hub.udp[0].get_extra_info("sockname")[:2]
-        d = await Device.start(agent, PK, DN, flv=b"FLV\x01\x05\0\0\0\x09\0\0\0\0" + bytes(2000), endless=True)
+        d = await Device.start(agent, PK, DN, flv=FLV_HEAD + bytes(2000), endless=True)
         try:
             h.hub.broker.on_publish(f"$thing/up/property/{PK}/{DN}",
                                     json.dumps({"params": {"_sys_xp2p_info": d.info}}).encode())
@@ -800,3 +825,16 @@ def test_talk_during_live_flv_end_to_end_on_one_connection(tmp_path, hub_files, 
             d.close()
             await h.hub.stop()
     run(go())
+
+
+def _tag(kind, size):
+    return bytes([kind]) + size.to_bytes(3, "big") + bytes(7) + bytes(size) + (11 + size).to_bytes(4, "big")
+
+
+def test_has_video():
+    head = FLV_HEAD[:13]
+    assert flvmod.has_video(head[:5]) is False
+    assert flvmod.has_video(b"not an flv stream") is None
+    assert flvmod.has_video(head + _tag(18, 30) + _tag(8, 4)) is False  # script data and audio only
+    assert flvmod.has_video(head + _tag(8, 4) + _tag(9, 50)) is True
+    assert flvmod.has_video(head + _tag(8, 4) + _tag(9, 50)[:6]) is False  # video tag not complete yet

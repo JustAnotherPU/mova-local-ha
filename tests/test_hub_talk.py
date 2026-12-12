@@ -20,6 +20,8 @@ from mova_local.hub.flv import Flv
 
 PK, DN = "PK0placeholder", "DN0placeholder"
 INFO = "XP2P" + base64.b64encode(b"placeholder-session").decode() + "%2.4.72"
+# An FLV header and one video tag: the hub refuses a stream with no video tag in its first seconds (audio only)
+FLV_HEAD = b"FLV\x01\x05\0\0\0\x09\0\0\0\0" + bytes.fromhex("0900000500000000000000170000000000000010")
 
 
 def run(coro):
@@ -324,7 +326,7 @@ def fake_live_puller(tmp_path, monkeypatch, answer):
         "signal.signal(signal.SIGTERM, lambda *_: (note(term=True), os._exit(0)))\n"
         "note(argv=sys.argv[1:])\n"
         "print('[event] ready', file=sys.stderr, flush=True)\n"
-        "sys.stdout.buffer.write(b'FLV\\x01\\x05' + b'v' * 5000); sys.stdout.flush()\n"
+        f"sys.stdout.buffer.write({FLV_HEAD!r} + b'v' * 5000); sys.stdout.flush()\n"
         "import threading\n"
         "def video():\n"
         "    while True:\n        time.sleep(0.05); sys.stdout.buffer.write(b'v' * 5000); sys.stdout.flush()\n"
