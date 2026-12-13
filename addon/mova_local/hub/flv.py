@@ -118,6 +118,9 @@ class Flv:
             left = deadline - asyncio.get_running_loop().time()
             try:
                 piece = await asyncio.wait_for(proc.stdout.read(httpd.CHUNK), left) if left > 0 else b""
+            except asyncio.CancelledError:
+                await end(proc)
+                raise
             except TimeoutError:
                 piece = b""
             if not piece:

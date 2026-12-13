@@ -18,6 +18,7 @@ from mova_local import mqtt_codec as m
 import mova_local.hub as hubpkg
 from mova_local.hub import HubConfig, HubConfigError, decode_secret, load, read_secret, start_embedded, stun
 from mova_local.hub import flv as flvmod
+from mova_local.hub import flv_fanout
 from mova_local.hub.mqtt import find_xp2p, psk_context, psk_selftest
 from mova_local.hub.xnet import info as xinfo
 
@@ -263,6 +264,24 @@ def test_live_flv_without_video_is_refused_and_the_puller_stopped(tmp_path, hub_
             assert status == 502
             w.close()
             assert "TERM" in (tmp_path / "puller.log").read_text()
+        finally:
+            await h.hub.stop()
+    run(go())
+
+
+def test_the_puller_is_stopped_when_the_wait_for_video_is_cancelled(tmp_path, hub_files, monkeypatch):
+    """The feed cancels it when its last viewer gives up; a puller left over would keep the robot's one connection."""
+    fake_puller(tmp_path, monkeypatch, f"sys.stdout.buffer.write({flv_tags.HEADER + flv_tags.AUDIO_CONFIG!r})\n"
+                                       "sys.stdout.flush(); time.sleep(30)\n")
+    monkeypatch.setattr(flv_fanout, "JOIN_TIMEOUT", 1.0)
+
+    async def go():
+        h = await ready_hub(tmp_path, hub_files)
+        try:
+            status, _, _, w = await flv_get(h.flv_port, "/live.flv")
+            assert status == 502
+            w.close()
+            assert puller_log(tmp_path) == (1, 1)
         finally:
             await h.hub.stop()
     run(go())
