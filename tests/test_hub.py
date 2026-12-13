@@ -282,10 +282,13 @@ def test_the_puller_is_stopped_when_the_wait_for_video_is_cancelled(tmp_path, hu
             status, _, _, w = await flv_get(h.flv_port, "/live.flv")
             assert status == 502
             w.close()
-            assert puller_log(tmp_path) == (1, 1)
+            await until(lambda: puller_log(tmp_path) == (1, 1))
         finally:
             await h.hub.stop()
     run(go())
+
+
+needs_proc = pytest.mark.skipif(not Path("/proc/self").exists(), reason="looks for the pullers in /proc")
 
 
 def stubborn_puller(tmp_path, monkeypatch, body):
@@ -299,7 +302,7 @@ def running(tmp_path):
     return [Path(f"/proc/{pid}").exists() for pid in (tmp_path / "pids").read_text().split()]
 
 
-@pytest.mark.skipif(not Path("/proc/self").exists(), reason="looks for the pullers in /proc")
+@needs_proc
 @pytest.mark.parametrize("streams", [False, True])
 def test_no_second_puller_when_the_teardown_is_cancelled(tmp_path, hub_files, monkeypatch, streams):
     """The last viewer leaves while a puller that gave no data, or whose stream ended, is being stopped."""
@@ -323,6 +326,25 @@ def test_no_second_puller_when_the_teardown_is_cancelled(tmp_path, hub_files, mo
             await until(lambda: len(running(tmp_path)) == 2)
             assert running(tmp_path) == [False, True]
             (await again)[3].close()
+        finally:
+            await h.hub.stop()
+    run(go())
+
+
+@needs_proc
+def test_the_502_does_not_wait_for_the_puller_to_stop(tmp_path, hub_files, monkeypatch):
+    """camera.py gives up on an answer that takes too long, instead of pulling again."""
+    stubborn_puller(tmp_path, monkeypatch, "time.sleep(30)\n")
+    monkeypatch.setattr(flv_fanout, "JOIN_TIMEOUT", 0.5)
+    monkeypatch.setattr(talkmod, "KILL_AFTER", 2.0)
+
+    async def go():
+        h = await ready_hub(tmp_path, hub_files)
+        try:
+            status, _, _, w = await flv_get(h.flv_port, "/live.flv")
+            assert status == 502 and running(tmp_path) == [True]
+            w.close()
+            await until(lambda: running(tmp_path) == [False])
         finally:
             await h.hub.stop()
     run(go())

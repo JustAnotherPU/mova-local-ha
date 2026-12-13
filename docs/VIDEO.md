@@ -149,8 +149,8 @@ Our client, `python -m mova_local.hub.xnet` [observed; runs against the robot si
 
 - FLV server (ours) [observed]:
   - `GET /live.flv`:
-    - return 503 if no `_sys_xp2p_info` is stored yet;
-    - otherwise join the running puller (our client), or start it, and wait for a keyframe: 502 if none within 18.5 s;
+    - return 503 if no `_sys_xp2p_info` is stored yet, or to a ninth viewer;
+    - otherwise join the running puller (our client), or start it, and wait for a keyframe: 502 if none within 12 s, sent before the puller has stopped, so that with up to 5 s for a previous puller the answer stays within the 20 s the add-on waits for it;
     - 502 too when no FLV video tag comes within 4 s of the first bytes. The robot sometimes streams its microphone only, and Home Assistant then refuses the stream ("Stream has no video") [observed 12/12];
     - then `200 video/x-flv`, `Cache-Control: no-cache`, streamed until either side closes. A client that leaves is noticed at once, not at the next write: after a monitor end the robot sends nothing more, and the puller would otherwise hold the robot's one connection until its 15 s stall, the robot acknowledging it about 100 times a second, so that a viewer opening then got no video [observed 12/12]. A viewer starts with the FLV header, the codec configuration and the tags since the last keyframe; one that falls 96 tags behind is dropped;
     - when the last viewer leaves, terminate the puller, kill it after 5 s. A viewer who comes meanwhile waits for a new one.

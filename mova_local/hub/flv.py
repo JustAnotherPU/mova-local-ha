@@ -19,7 +19,7 @@ from .talk import ROOT, LiveTalk, end
 
 log = logging.getLogger(__name__)
 
-FIRST_CHUNK = 18.0  # inferred: the puller gives up after 15 s; answer before the add-on's 20 s read timeout
+FIRST_CHUNK = 18.0  # inferred: the puller gives up after 15 s; ends a hung one that later viewers keep waiting for
 READ_TIMEOUT = 20.0  # inferred: the puller stops itself after 15 s without data
 # observed 12/12 (V50, fw 4.3.9): the robot sometimes streams its microphone only (AAC tags, no video tag; Home
 # Assistant: "Stream has no video"). The first video tag comes within a second of the first bytes; without one by

@@ -10,7 +10,9 @@ MAX_TAG = 1024 * 1024
 MAX_GOP = 2 * 1024 * 1024
 MAX_READERS = 8
 QUEUE_TAGS = 96  # about 3 s at 15 fps plus AAC
-JOIN_TIMEOUT = 18.5  # between flv.FIRST_CHUNK and the add-on's 20 s read timeout
+# With up to talk.KILL_AFTER (5 s) before it for the previous puller to stop, this stays under the add-on's 20 s read
+# timeout, after which camera.py gives up instead of pulling again.
+JOIN_TIMEOUT = 12.0
 
 
 class Feed:
@@ -38,11 +40,15 @@ class Feed:
             self.task = asyncio.create_task(self._run())
         joined = False
 
-        async def close():
+        def leave():
             self.listeners.discard(queue)
             self.readers.discard(queue)
-            if not self.readers and not self.task.done():
+            if not self.readers:
                 self.task.cancel()
+
+        async def close():
+            leave()
+            if not self.readers:
                 await asyncio.wait({self.task})
 
         try:
@@ -63,7 +69,7 @@ class Feed:
             return 502, {"error": "no decodable video from the robot"}, {}
         finally:
             if not joined:
-                await close()
+                leave()  # without waiting for the puller to stop: the answer would come too late
 
     async def _run(self):
         try:
