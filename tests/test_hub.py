@@ -350,6 +350,29 @@ def test_the_502_does_not_wait_for_the_puller_to_stop(tmp_path, hub_files, monke
     run(go())
 
 
+@needs_proc
+def test_a_viewer_who_comes_while_an_ended_puller_stops_gets_a_new_one(tmp_path, hub_files, monkeypatch):
+    """Not the old picture and then the end of the stream."""
+    start = flv_tags.START + flv_tags.key(0)
+    stubborn_puller(tmp_path, monkeypatch, f"sys.stdout.buffer.write({start!r}); sys.stdout.flush()\n"
+                                           "time.sleep(0.3); os.close(1); time.sleep(30)\n")
+    monkeypatch.setattr(talkmod, "KILL_AFTER", 1.5)
+
+    async def go():
+        h = await ready_hub(tmp_path, hub_files)
+        try:
+            _, _, _, w = await flv_get(h.flv_port, "/live.flv")
+            await asyncio.sleep(0.6)
+            assert running(tmp_path) == [True]  # its stream has ended, the first viewer is still connected
+            status, _, _, w2 = await flv_get(h.flv_port, "/live.flv")
+            assert status == 200 and running(tmp_path) == [False, True]
+            w.close()
+            w2.close()
+        finally:
+            await h.hub.stop()
+    run(go())
+
+
 def test_live_flv_streams_the_puller_and_stops_it(tmp_path, hub_files, monkeypatch):
     flv = flv_tags.START + flv_tags.key(0) + flv_tags.inter(1, 70000)
     live_puller(tmp_path, monkeypatch, flv, flv_tags.inter(2))

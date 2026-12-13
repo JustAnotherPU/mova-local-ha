@@ -13,6 +13,7 @@ QUEUE_TAGS = 96  # about 3 s at 15 fps plus AAC
 # With up to talk.KILL_AFTER (5 s) before it for the previous puller to stop, this stays under the add-on's 20 s read
 # timeout, after which camera.py gives up instead of pulling again.
 JOIN_TIMEOUT = 12.0
+CLOSED = 502, {"error": "the live video source closed"}, {}
 
 
 class Feed:
@@ -80,12 +81,13 @@ class Feed:
             try:
                 await self._relay(body)
             finally:
+                self.status = CLOSED  # first, so that nobody joins while the puller stops
                 await body.aclose()
         except ValueError:
             log.warning("live video: the puller's stream is not valid FLV")
         finally:
             if self.status is None:
-                self.status = (502, {"error": "the live video source closed"}, {})
+                self.status = CLOSED
             self._notify()
             for queue in self.listeners:
                 self._end_reader(queue)
