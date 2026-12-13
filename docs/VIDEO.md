@@ -164,6 +164,7 @@ Our client, `python -m mova_local.hub.xnet` [observed; runs against the robot si
   - otherwise open a viewer and proxy the hub's `/live.flv` in 64 KiB chunks (connect timeout 5 s, read timeout 20 s, no total timeout);
   - upstream non-200 → 502;
   - Dreame robots with the Tencent keys set: the robot's video SDK reaches the hub only after the monitor start, so a hub 503 is retried every 2 s for up to 20 s [observed on the X50, PR #13].
+  - a client that leaves during the start ends it: after the pull under way, no new pull, and the viewer is closed. Before, a Home Assistant `rest_command` that gave up after 6 s kept the robot's video until a pull streamed, and the voice was refused meanwhile ("real-time video is open") [observed 13/12];
   - always close the viewer when the response ends (shielded from cancellation).
 - Open (under a lock):
   1. `viewers += 1`. If that is not the first viewer, return.

@@ -15,14 +15,16 @@ FLV = b"FLV\x01\x05" + b"\x00" * 4000
 
 
 @contextlib.asynccontextmanager
-async def fake_hub(status=200, pieces=50, first=None, hang=False, quiet=False):
+async def fake_hub(status=200, pieces=50, first=None, hang=False, quiet=False, delay=0):
     """Stands in for the hub's /live.flv: streams pieces until the client goes, or answers status.
     first: the status of the first request only (then status). hang: never answer (a puller still waiting).
-    quiet: after the pieces, send nothing more and do not end (the robot after a monitor end)."""
+    quiet: after the pieces, send nothing more and do not end (the robot after a monitor end).
+    delay: seconds before each answer (a pull the robot leaves unanswered)."""
     seen = {"requests": 0, "closed": 0}
 
     async def handle(req):
         seen["requests"] += 1
+        await asyncio.sleep(delay)
         if hang:
             await asyncio.sleep(3600)
         if first is not None and seen["requests"] == 1:
@@ -154,6 +156,26 @@ def test_a_viewer_leaving_a_quiet_stream_ends_the_monitor_at_once(tls_files, tmp
                 w.close()  # the viewer leaves while the hub sends nothing
                 await until(lambda: len(monitors(seen)) == 2, timeout=3)
                 assert app.camera.viewers == 0
+                bot.cancel()
+    run(go())
+
+
+def test_a_viewer_leaving_during_the_start_stops_the_pulls(tls_files, tmp_path):
+    """A client that gives up during the start (HA's 6 s warm-up call) must not keep the robot's video for the rest
+    of the start: the voice was refused meanwhile ("real-time video is open")."""
+    async def go():
+        async with fake_hub(status=502, delay=0.2) as (url, hub):
+            async with app_ctx(tls_files, tmp_path, camera_pin=PIN, rt_url=url) as (app, c, _, _):
+                seen = []
+                bot = asyncio.create_task(robot_side(app, c, seen))
+                port = app.web.sockets[0].getsockname()[1]
+                r, w = await asyncio.open_connection("127.0.0.1", port)
+                w.write(b"GET /api/live/rt.flv HTTP/1.1\r\nHost: addon\r\n\r\n")
+                await w.drain()
+                await until(lambda: hub["requests"] >= 2)
+                w.close()  # the client gives up during the start
+                await until(lambda: len(monitors(seen)) == 2, timeout=2)  # before: every pull, about 6 s
+                assert app.camera.viewers == 0 and hub["requests"] <= 4
                 bot.cancel()
     run(go())
 

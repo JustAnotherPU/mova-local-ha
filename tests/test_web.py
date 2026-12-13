@@ -374,3 +374,53 @@ def test_a_download_still_reaches_a_client_that_half_closes():
         finally:
             await httpd.stop(server)
     run(main())
+
+
+# --- a handler whose answer takes long can see its client leave (Request.gone) ---
+def test_a_slow_answer_sees_its_client_leave():
+    async def main():
+        saw = asyncio.Event()
+
+        async def handler(req):
+            await asyncio.wait_for(req.gone(), 5)  # a long start (live video) that its client gives up
+            saw.set()
+            return 502, {"error": "client gone"}, {}
+
+        server, port = await _serve_stream(handler)
+        try:
+            r, w = await asyncio.open_connection("127.0.0.1", port)
+            w.write(b"GET /api/live/rt.flv HTTP/1.1\r\nHost: x\r\n\r\n")
+            await w.drain()
+            await asyncio.sleep(0.1)
+            w.close()
+            await asyncio.wait_for(saw.wait(), 2)
+        finally:
+            await httpd.stop(server)
+    run(main())
+
+
+def test_watching_the_client_leaves_the_next_request_intact():
+    """The watch is dropped once the answer is sent: it must not eat the start of the next request."""
+    async def main():
+        seen = []
+
+        async def handler(req):
+            req.gone()
+            seen.append(req.path)
+            return 200, {"n": len(seen)}, {}
+
+        server, port = await _serve_stream(handler)
+        try:
+            r, w = await asyncio.open_connection("127.0.0.1", port)
+            for path in (b"/a", b"/b"):
+                w.write(b"GET " + path + b" HTTP/1.1\r\nHost: x\r\n\r\n")
+                await w.drain()
+                head = await asyncio.wait_for(r.readuntil(b"\r\n\r\n"), 2)
+                n = int(head.split(b"Content-Length: ")[1].split(b"\r\n")[0])
+                await r.readexactly(n)
+            assert seen == ["/a", "/b"]
+            w.close()
+        finally:
+            await httpd.stop(server)
+    run(main())
+

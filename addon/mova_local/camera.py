@@ -771,7 +771,9 @@ class Camera:
             raise
         return status, reader, writer
 
-    async def _rt_response(self):
+    async def _rt_response(self, gone=None):
+        """gone: a future done when the client has left (httpd Request.gone); the start then stops after the pull
+        under way, so that a client that gave up does not keep the robot's video for the rest of the start."""
         if not (self.rt_url and self.pin):
             return 404, {"error": "real-time video not configured"}, {}
         try:
@@ -799,6 +801,12 @@ class Camera:
                     await close()
                     log.warning("hub not reachable: %s", type(e).__name__)
                     return 502, {"error": "hub not reachable"}, {}
+                if gone is not None and gone.done():
+                    writer.close()
+                    await close()
+                    log.info("real-time video: the client left during the start (%d pulls, %.1f s)", attempt + 1,
+                             self._clock() - started)
+                    return 502, {"error": "client gone"}, {}
                 if status == 503 and time.monotonic() < deadline:
                     writer.close()
                     await asyncio.sleep(2)
@@ -982,8 +990,8 @@ class Camera:
         # inferred: seq = number of the next segment, i.e. how many this loop has made
         return {"running": self.running, "segments": len(self.segments), "seq": self._seq, "error": self.error}
 
-    async def handle(self, method, name):
-        """(status, body, headers) for GET /api/live/<name>."""
+    async def handle(self, method, name, gone=None):
+        """(status, body, headers) for GET /api/live/<name>. gone: httpd Request.gone, for rt.flv."""
         if method != "GET":
             return 405, {"error": "method not allowed"}, {"Allow": "GET"}
         if name == "status":
@@ -991,7 +999,7 @@ class Camera:
         if name == "index.m3u8":
             return await self._index()
         if name == "rt.flv":
-            return await self._rt_response()
+            return await self._rt_response(gone() if gone is not None else None)
         m = _SEGMENT.fullmatch(name)
         if m is None:
             return 404, {"error": "not found"}, {}
