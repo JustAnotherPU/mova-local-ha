@@ -92,6 +92,7 @@ class Config:
     hub: bool = _opt("bool", False)  # PHASE2 §C: the built-in hub
     hub_passthrough: str = _opt("str?", "")  # PHASE2 C4: host:port for non-robot peers on 8883
     hub_gateway: str = _opt(("off", "on", "reset"), "off")  # VIDEO §5.8: the local Tencent gateway
+    hub_gateway_port: int = _opt("port", 80)  # where the gateway listens; the robot always calls port 80
     dns: str = _opt(("off", "on"), "off")  # PHASE2 D3: built-in DNS
     # other
     log_level: str = _opt(("debug", "info", "warning", "error"), "info")

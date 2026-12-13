@@ -30,6 +30,7 @@ def test_defaults_with_only_required(tmp_path):
     assert cfg.upload_http_port == 19980
     assert cfg.web_port == 8099
     assert cfg.mqtt_port == 1883
+    assert cfg.hub_gateway_port == 80
     assert cfg.discovery_prefix == "homeassistant"
     assert cfg.discovery_set == "all"
     assert cfg.synthetic_iframe is False
@@ -91,6 +92,7 @@ def test_hub_passthrough_bad(tmp_path, value):
     {"region": "e/u"}, {"device_model": "a+b"}, {"device_uid": "#"},
     {"camera_pin": 1234}, {"device_name": ""}, {"advertise_host": 5},
     {"integration_api": "false"}, {"hub": 1}, {"camera_pin_change": "true"}, {"camera_pin_remove": 1}, {"dns": "yes"}, {"dns": False}, {"hub_passthrough": 5},
+    {"hub_gateway_port": 0}, {"hub_gateway_port": "80"},
 ])
 def test_bad_types(tmp_path, bad):
     with pytest.raises(ConfigError):

@@ -62,7 +62,15 @@ CALL_ERRORS = (RobotOffline, RobotError, TimeoutError, Denied)
 KEEPALIVE = 20.0
 RT_CONNECT_TIMEOUT = 5.0
 RT_READ_TIMEOUT = 20.0
-RT_ATTEMPTS = 2  # live 06/12: a cold first pull after an idle spell often gets no video; the next one streams
+# live 12/12 (V50, fw 4.3.9): after a monitor start the robot's video service takes ~1 s (camera used a minute ago) to
+# ~15 s (cold) before it answers. A pull asked before that is never answered on its connection; a fresh pull after
+# it streams at once. The hub ends an unanswered pull after ~1 s (xnet ANSWER_WAIT), so pulls are repeated, on the
+# same monitor, until one streams. No new pull RT_TOTAL after the first request (the Dreame wait for the hub, XP2P_WAIT,
+# included): Home Assistant gives a stream source 30 s, and a pull started then is answered or given up about 1 s
+# later. A tester's L40s first opens after an add-on restart streamed from pulls started 23.7 and 23.9 s after the
+# request. RT_ATTEMPTS bounds pulls that fail at once.
+RT_ATTEMPTS = 30
+RT_TOTAL = 27.0
 # PLAN3 B1: {code, fail, pin_check}; while it holds, no PIN verify is sent. PIN-equivalent (pin_check falls to 10^4
 # guesses for a 4-digit PIN), so it is written 0600 like setup.json (Store.write_atomic).
 PIN_LATCH = "pin_latch.json"
@@ -763,7 +771,9 @@ class Camera:
             raise
         return status, reader, writer
 
-    async def _rt_response(self):
+    async def _rt_response(self, gone=None):
+        """gone: a future done when the client has left (httpd Request.gone); the start then stops after the pull
+        under way, so that a client that gave up does not keep the robot's video for the rest of the start."""
         if not (self.rt_url and self.pin):
             return 404, {"error": "real-time video not configured"}, {}
         try:
@@ -781,6 +791,7 @@ class Camera:
                 closed.append(True)
                 await asyncio.shield(self.close_viewer())  # always close, even when the response is cancelled
         try:
+            started = self._clock()
             attempt, deadline = 0, time.monotonic() + (XP2P_WAIT if self.tx_channel else 0)
             while True:
                 try:
@@ -790,15 +801,24 @@ class Camera:
                     await close()
                     log.warning("hub not reachable: %s", type(e).__name__)
                     return 502, {"error": "hub not reachable"}, {}
+                if gone is not None and gone.done():
+                    writer.close()
+                    await close()
+                    log.info("real-time video: the client left during the start (%d pulls, %.1f s)", attempt + 1,
+                             self._clock() - started)
+                    return 502, {"error": "client gone"}, {}
                 if status == 503 and time.monotonic() < deadline:
                     writer.close()
                     await asyncio.sleep(2)
                     continue
-                if status != 502 or attempt == RT_ATTEMPTS - 1:
+                if status != 502 or attempt == RT_ATTEMPTS - 1 or self._clock() - started >= RT_TOTAL:
                     break
                 attempt += 1
                 writer.close()  # 502 = the puller got no video: retry on the same open monitor
-                log.info("real-time video: no data on the first pull, retrying once")
+                log.debug("real-time video: no video on pull %d, retrying", attempt)
+            if attempt:
+                log.info("real-time video: %s after %d pulls, %.1f s", "streaming" if status == 200 else "no video",
+                         attempt + 1, self._clock() - started)
         except BaseException:  # live 06/12: a caller's timeout cancelled this wait and the viewer was never released
             await close()
             raise
@@ -817,7 +837,8 @@ class Camera:
         async def close_all():
             writer.close()
             await close()
-        return 200, httpd.Stream(read, close_all), {"Content-Type": "video/x-flv", "Cache-Control": "no-cache"}
+        return 200, httpd.Stream(read, close_all, live=True), \
+            {"Content-Type": "video/x-flv", "Cache-Control": "no-cache"}
 
     async def pull_frame(self):
         """First piece of the real-time stream (pre-flight video check, PHASE2 D5), or b"". Nothing is pulled while
@@ -969,8 +990,8 @@ class Camera:
         # inferred: seq = number of the next segment, i.e. how many this loop has made
         return {"running": self.running, "segments": len(self.segments), "seq": self._seq, "error": self.error}
 
-    async def handle(self, method, name):
-        """(status, body, headers) for GET /api/live/<name>."""
+    async def handle(self, method, name, gone=None):
+        """(status, body, headers) for GET /api/live/<name>. gone: httpd Request.gone, for rt.flv."""
         if method != "GET":
             return 405, {"error": "method not allowed"}, {"Allow": "GET"}
         if name == "status":
@@ -978,7 +999,7 @@ class Camera:
         if name == "index.m3u8":
             return await self._index()
         if name == "rt.flv":
-            return await self._rt_response()
+            return await self._rt_response(gone() if gone is not None else None)
         m = _SEGMENT.fullmatch(name)
         if m is None:
             return 404, {"error": "not found"}, {}

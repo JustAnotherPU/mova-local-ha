@@ -245,6 +245,29 @@ def test_stun_over_udp(tmp_path, hub_files):
     run(go())
 
 
+def test_live_flv_without_video_is_refused_and_the_puller_stopped(tmp_path, hub_files, monkeypatch):
+    """The robot sometimes answers with its microphone only: AAC tags, no video tag (V50, 12/12)."""
+    monkeypatch.setattr(flvmod, "VIDEO_WAIT", 0.5)
+    audio = bytes([8]) + (4).to_bytes(3, "big") + bytes(7) + b"\xaf\x01\0\0" + (15).to_bytes(4, "big")
+    head = b"FLV\x01\x05\0\0\0\x09\0\0\0\0"
+    fake_puller(tmp_path, monkeypatch, f"sys.stdout.buffer.write({head!r}); sys.stdout.flush()\n"
+                                       f"while True:\n    sys.stdout.buffer.write({audio!r}); sys.stdout.flush()"
+                                       "; time.sleep(0.05)\n")
+
+    async def go():
+        h = await started(make_cfg(tmp_path, hub_files))
+        try:
+            h.hub.broker.on_publish(f"$thing/up/property/{PK}/{DN}",
+                                    json.dumps({"params": {"_sys_xp2p_info": INFO}}).encode())
+            status, _, _, w = await flv_get(h.flv_port, "/live.flv")
+            assert status == 502
+            w.close()
+            assert "TERM" in (tmp_path / "puller.log").read_text()
+        finally:
+            await h.hub.stop()
+    run(go())
+
+
 def test_live_flv_streams_the_puller_and_stops_it(tmp_path, hub_files, monkeypatch):
     flv = flv_tags.START + flv_tags.key(0) + flv_tags.inter(1, 70000)
     live_puller(tmp_path, monkeypatch, flv, flv_tags.inter(2))
@@ -275,6 +298,32 @@ def test_live_flv_streams_the_puller_and_stops_it(tmp_path, hub_files, monkeypat
             assert term == "TERM"
             argv = json.loads(first)["argv"]
             assert argv[0] == INFO and argv[1].startswith("127.0.0.1:") and argv[2:] == [PK, DN]
+        finally:
+            await h.hub.stop()
+    run(go())
+
+
+def test_live_flv_stops_a_quiet_puller_as_soon_as_the_viewer_leaves(tmp_path, hub_files, monkeypatch):
+    """After a monitor end the robot sends nothing more: the puller is stopped when the viewer leaves, not at the
+    read timeout, so that it does not hold the robot's one video connection."""
+    flv = flv_tags.START + flv_tags.key(0)
+    fake_puller(tmp_path, monkeypatch, f"sys.stdout.buffer.write({flv!r}); sys.stdout.flush()\n"
+                                       "time.sleep(3600)\n")
+
+    async def go():
+        h = await started(make_cfg(tmp_path, hub_files))
+        try:
+            h.hub.broker.on_publish(f"$thing/up/property/{PK}/{DN}",
+                                    json.dumps({"params": {"_sys_xp2p_info": INFO}}).encode())
+            status, _, r, w = await flv_get(h.flv_port, "/live.flv")
+            assert status == 200 and await r.readexactly(len(flv)) == flv
+            w.close()  # the viewer leaves while the puller sends nothing
+            log = tmp_path / "puller.log"
+            for _ in range(100):
+                if "TERM" in log.read_text():
+                    break
+                await asyncio.sleep(0.02)
+            assert "TERM" in log.read_text()
         finally:
             await h.hub.stop()
     run(go())
@@ -512,7 +561,8 @@ def test_hub_options(tmp_path, hub_files):
                 {"stun_ips": ["2001:db8::1"]}, {"product_key": "a b"}, {"flv_allow": ["x"]}, {"mqtt_port": 0},
                 {"device_secret": "inline"}, {"device_ip": "robot"}, {"passthrough": "192.0.2.8"},
                 {"passthrough": "192.0.2.8:0"}, {"passthrough": ":18883"}, {"passthrough": "a b:1"},
-                {"psk_hint": "x" * 129}, {"psk_hint": "tab\t"}, {"http_host": "localhost"}):
+                {"psk_hint": "x" * 129}, {"psk_hint": "tab\t"}, {"http_host": "localhost"}, {"bind_ip": "0.0.0.0 "},
+                {"bind_ip": "nas.example.test"}):
         with pytest.raises(HubConfigError) as e:
             load(write_opts(tmp_path, **{**good, **bad}))
         assert "inline" not in str(e.value) and str(tmp_path) not in str(e.value)  # never echoes values
@@ -774,6 +824,43 @@ def test_stun_drops_datagrams_from_non_lan_non_robot_sources():
     assert t.sent[-1][1] == ("192.168.1.2", 7000)
 
 
+def test_forwarded_agent_shows_the_advertised_address():
+    """bind_ip: the robot reaches the agent through a port forward of advertised, so it is never shown local."""
+    agent, t = stun.Agent(advertised="192.0.2.5"), _Sock()
+    local = ("192.168.50.2", 20002)
+    agent.datagram(t, local, stun_req(), ("192.168.0.14", 4000))  # the robot, through the forward
+    robot = t.sent[-1][0]
+    assert robot[20:32] == struct.pack(">HHBBH", 1, 8, 0, 1, 4000) + socket.inet_aton("192.168.0.14")
+    shown = socket.inet_aton("192.0.2.5")
+    assert robot[32:56] == (struct.pack(">HHBBH", 4, 8, 0, 1, 20002) + shown
+                            + struct.pack(">HHBBH", 5, 8, 0, 1, 20002) + shown)
+    for client in (("192.168.50.2", 5000), ("127.0.0.1", 5001)):  # our client: this host's address or loopback
+        agent.datagram(t, local, stun_req(), client)
+        assert t.sent[-1][0][20:32] == struct.pack(">HHBBH", 1, 8, 0, 1, client[1]) + socket.inet_aton("192.0.2.5")
+    agent.datagram(t, local, _fwd("192.0.2.5"), ("192.168.0.14", 4000))  # aimed at our client as the robot saw it
+    assert t.sent[-1][1] == ("192.168.50.2", 7000)
+    agent.datagram(t, local, _fwd("192.168.0.14"), ("192.168.50.2", 5000))  # our client towards the robot
+    assert t.sent[-1][1] == ("192.168.0.14", 7000)
+
+
+def test_bind_ip_binds_stun_there_and_answers_with_stun_ips(tmp_path, hub_files):
+    async def go():
+        h = await started(make_cfg(tmp_path, hub_files, stun_ips=["192.0.2.5"], bind_ip="127.0.0.1"))
+        try:
+            assert h.hub.status.state == "running"
+            addr = h.hub.udp[0].get_extra_info("sockname")[:2]
+            assert addr[0] == "127.0.0.1"
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.settimeout(2)
+            s.sendto(stun_req(), addr)
+            data = await asyncio.to_thread(s.recv, 100)
+            assert data[40:44] == socket.inet_aton("192.0.2.5")  # SOURCE-ADDRESS
+            s.close()
+        finally:
+            await h.hub.stop()
+    run(go())
+
+
 def test_robot_addr_is_the_newest_keepalive_and_goes_stale(monkeypatch):
     now = [100.0]
     monkeypatch.setattr(stun.time, "monotonic", lambda: now[0])
@@ -919,3 +1006,16 @@ def test_talk_during_live_flv_end_to_end_on_one_connection(tmp_path, hub_files, 
             d.close()
             await h.hub.stop()
     run(go())
+
+
+def _tag(kind, size):
+    return bytes([kind]) + size.to_bytes(3, "big") + bytes(7) + bytes(size) + (11 + size).to_bytes(4, "big")
+
+
+def test_has_video():
+    head = flv_tags.HEADER
+    assert flvmod.has_video(head[:5]) is False
+    assert flvmod.has_video(b"not an flv stream") is None
+    assert flvmod.has_video(head + _tag(18, 30) + _tag(8, 4)) is False  # script data and audio only
+    assert flvmod.has_video(head + _tag(8, 4) + _tag(9, 50)) is True
+    assert flvmod.has_video(head + _tag(8, 4) + _tag(9, 50)[:6]) is False  # video tag not complete yet

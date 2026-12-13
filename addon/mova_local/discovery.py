@@ -125,6 +125,7 @@ class Discovery:
         self.ctx = ctx if ctx is not None else Context(robot)
         self.commands = self.ctx.commands  # the one rate limiter, shared with provider routes
         self.commands.rooms, self.commands.saved_map_id = self._room_ids, self._select_map_id
+        self.commands.segments = self._segment_rooms
         self._entities = {}  # provider suffix -> component, as of the last provider_configs()
         for p in self.ctx.providers:
             for key in getattr(p, "commands", {}):
@@ -170,6 +171,11 @@ class Discovery:
     def _room_ids(self):
         saved = self._map[1]
         return None if saved is None else {int(k) for k in saved.rooms}
+
+    def _segment_rooms(self):
+        """§2.3: HA segment id -> room id of the saved map, or None."""
+        saved = self._map[1]
+        return None if saved is None else {k: r["room_id"] for k, r in mapimg.ha_segments(saved).items()}
 
     def _select_map_id(self):
         """PROTOCOL §9: the saved map id to select before a room clean, when the option is on."""
@@ -310,6 +316,7 @@ class Discovery:
             "name": None, "state_topic": f"{base}/vacuum/state", "command_topic": f"{base}/vacuum/command",
             "set_fan_speed_topic": f"{base}/vacuum/set_fan_speed", "fan_speed_list": list(ent.FAN_SPEEDS),
             "send_command_topic": f"{base}/vacuum/send_command", "json_attributes_topic": f"{base}/vacuum/attributes",
+            "clean_segments_command_topic": f"{base}/vacuum/clean_segments",  # §2.3 vacuum.clean_area
             "supported_features": ["start", "pause", "stop", "return_home", "locate", "status", "fan_speed",
                                    "send_command"]})
         for suffix, name in ent.BUTTONS.items():
@@ -364,6 +371,9 @@ class Discovery:
                 out[f"{base}/binary_sensor/problem/attributes"] = _json(attributes)
         with self._part("vacuum"):
             state, attributes = ent.vacuum(c, segments["completed_segments"], segments["current_segment"])
+            saved = self._map[1]
+            if state is not None and saved is not None and saved.rooms:  # §2.3: HA keeps the last non-empty list
+                state = {**state, "segments": {k: r["name"] for k, r in mapimg.ha_segments(saved).items()}}
             if state is not None:
                 out[f"{base}/vacuum/state"] = _json(state)
             out[f"{base}/vacuum/attributes"] = _json(attributes)
@@ -418,7 +428,7 @@ class Discovery:
         """Command topics of the `all` set -> handler(payload). Subscribed at QoS 0; retained messages dropped."""
         base, cmd = f"{BASE}/{did}", self.commands
         out = {f"{base}/vacuum/command": cmd.vacuum, f"{base}/vacuum/set_fan_speed": cmd.fan_speed,
-               f"{base}/vacuum/send_command": cmd.send_command,
+               f"{base}/vacuum/send_command": cmd.send_command, f"{base}/vacuum/clean_segments": cmd.clean_segments,
                f"{base}/switch/auto_mount_mop/set": cmd.switch}
         for suffix in ent.SELECTS:
             out[f"{base}/select/{suffix}/set"] = lambda payload, suffix=suffix: cmd.select(suffix, payload)

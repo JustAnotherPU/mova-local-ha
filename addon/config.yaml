@@ -81,6 +81,7 @@ options:
   hub: false
   hub_passthrough: ""
   hub_gateway: "off"
+  hub_gateway_port: 80
   dns: "off"
   log_level: "info"
 schema:
@@ -134,5 +135,6 @@ schema:
   hub: "bool"
   hub_passthrough: "str?"
   hub_gateway: "list(off|on|reset)"
+  hub_gateway_port: "port"
   dns: "list(off|on)"
   log_level: "list(debug|info|warning|error)"

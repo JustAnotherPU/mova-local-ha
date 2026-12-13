@@ -55,7 +55,7 @@ class Feed:
             first = (self.header + self.metadata + self.video_config + self.audio_config + bytes(self.gop))
             self.listeners.add(queue)
             joined = True
-            return 200, httpd.Stream(queue.get, close, first), {
+            return 200, httpd.Stream(queue.get, close, first, live=True), {
                 "Content-Type": "video/x-flv", "Cache-Control": "no-cache",
             }
         except TimeoutError:

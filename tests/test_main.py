@@ -1,5 +1,6 @@
 """Entry point: SIGTERM from the Supervisor must run stop() (R8: final interupt and monitor end)."""
 import asyncio
+import base64
 import os
 import signal
 from types import SimpleNamespace
@@ -465,6 +466,17 @@ def test_host_network_binds(tls_files, tmp_path, monkeypatch):
     run(go())
 
 
+def test_start_logs_a_failed_advertise_host_check(tls_files, tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(entry.preflight, "is_local", lambda ip: True)
+
+    async def go():
+        app = await entry.start(wcfg(tls_files, advertise_host="192.0.2.1", bind_host="127.0.0.1"), tmp_path)
+        await entry.stop(app)
+    run(go())
+    errors = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+    assert len(errors) == 1 and "192.0.2.1" in errors[0] and "bind_host 127.0.0.1" in errors[0]
+
+
 # ---- setup routes: preflight and restart
 
 @pytest.fixture
@@ -531,6 +543,40 @@ def test_ports_list_follows_options():
     ports = entry.port_list(wcfg(bind_host="0.0.0.0", upload_http_port=19980, dns="on", integration_api=True,
                                  api_port=13267), setup_mode=False)
     assert {(19980, "tcp", "0.0.0.0"), (13267, "tcp", "0.0.0.0"), (53, "udp", "0.0.0.0")} <= set(ports)
+    ports = entry.port_list(wcfg(bind_host="192.0.2.50", hub=True, hub_gateway="on", hub_gateway_port=18081),
+                            setup_mode=False)
+    assert {(20002, "udp", "192.0.2.50"), (18081, "tcp", "192.0.2.50")} <= set(ports)
+    ports = entry.port_list(wcfg(bind_host="0.0.0.0", hub=True, hub_gateway="on"), setup_mode=False)
+    assert {(20002, "udp", ADV), (80, "tcp", ADV)} <= set(ports)  # no one address: the hub keeps advertise_host
+
+
+@pytest.mark.parametrize("kw,warns", [
+    (dict(hub=True, hub_gateway="on", hub_gateway_port=18081), True),
+    (dict(hub=True, hub_gateway="on"), False),
+    (dict(hub=True, hub_gateway_port=18081), False),
+    (dict(hub_gateway="on", hub_gateway_port=18081), False),
+])
+def test_start_warns_about_another_gateway_port(tls_files, tmp_path, fakes, caplog, kw, warns):
+    async def go():
+        app = await entry.start(wcfg(tls_files, tx_product_key=PK, tx_device_name=DN, tx_device_secret=SECRET, **kw),
+                                tmp_path, "127.0.0.1")
+        await entry.stop(app)
+    run(go())
+    assert any("forward port 80" in r.getMessage() for r in caplog.records) == warns
+
+
+def test_start_hub_passes_bind_host_and_the_gateway_port(monkeypatch):
+    seen = {}
+
+    async def fake(hcfg, secret, mqtt_host=None):
+        seen["cfg"] = hcfg
+    monkeypatch.setattr(entry.hub, "start_embedded", fake)
+    secret = base64.b64encode(bytes(range(32))).decode()
+    base = dict(hub=True, tx_product_key="ABCDEFGHIJ", tx_device_name="dev", tx_device_secret=secret)
+    asyncio.run(entry.start_hub(wcfg(bind_host="192.0.2.50", hub_gateway_port=18081, **base), None))
+    assert (seen["cfg"].bind_ip, seen["cfg"].gateway_port, seen["cfg"].stun_ips) == ("192.0.2.50", 18081, [ADV])
+    asyncio.run(entry.start_hub(wcfg(bind_host="0.0.0.0", **base), None))
+    assert (seen["cfg"].bind_ip, seen["cfg"].gateway_port) == ("", 80)
 
 
 async def fake_supervisor(seen, status=200):

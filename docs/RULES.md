@@ -139,7 +139,7 @@ Option names are proposals. Defaults are the values that work for this robot.
 | Option | Type | Default | Purpose |
 |---|---|---|---|
 | `advertise_host` | str? | `""` | `<HA_IP>`, reachable by the robot; used in `bindDomain`, upload URLs and the DNS answers. Empty = the primary address from the Supervisor's network info, else the default-route address (shown on the setup page) |
-| `bind_host` | str? | `""` | bind address of the uploads, API and DNS listeners instead of `advertise_host`. Not STUN (`hub`), which answers with `advertise_host` and so binds it. Set it (e.g. `0.0.0.0`) when the robot reaches this host through a port forward, so `advertise_host` is not an address of this host. `0.0.0.0` opens the uploads and API ports, which have no authentication, on every interface |
+| `bind_host` | str? | `""` | bind address of the uploads, API and DNS listeners instead of `advertise_host`. Set it when the robot reaches this host through a port forward, so `advertise_host` is not an address of this host; two different addresses of this host fail the preflight check. With `hub`, set this host's own address, not `0.0.0.0`: STUN and the gateway bind it and our client uses it as its agent, while the robot is still told `advertise_host` (VIDEO §5.5). `0.0.0.0` opens the uploads and API ports, which have no authentication, on every interface |
 | `integration_host` | str? | `""` | broker host in the integration's `bindDomain` instead of `advertise_host`. Set it when Home Assistant cannot reach `advertise_host`, e.g. a port forward only the robot's traffic passes through. Also the address the API name resolves to (built-in DNS, its pre-flight check and the setup page recipes) |
 | `broker_port` | port | `19974` | robot MQTT (TLS); also the port in `bindDomain` |
 | `api_port` | port | `13267` | integration HTTPS API |
@@ -198,6 +198,7 @@ Option names are proposals. Defaults are the values that work for this robot.
 | `hub` | bool | `false` | run the built-in hub in this add-on: TLS-PSK broker on 8883, STUN on 20002/udp, hub HTTP on 127.0.0.1:18080 (PHASE2 §C) |
 | `hub_passthrough` | str? | `""` | `host:port` for 8883 peers that are not the robot (another add-on moved off 8883); empty = they are closed |
 | `hub_gateway` | off \| on \| reset | `off` | answer the robot's Tencent gateway calls on port 80 of the hub (VIDEO §5.8); `reset` hands the robot back to the Tencent gateway |
+| `hub_gateway_port` | port | `80` | where the gateway listens. The robot always calls port 80: change it only behind a port forward from 80 to this port |
 
 The `tx_*` triple, `advertise_host`, `device_ip`, `camera_pin`, `dns` and the TLS pair may instead come from `/data/setup.json` (the setup page); a non-empty option wins, group by group.
 

@@ -81,10 +81,11 @@ def word(payload, limit=64):
 
 
 class Commands:
-    def __init__(self, robot, rooms=lambda: None, saved_map_id=lambda: None):
+    def __init__(self, robot, rooms=lambda: None, saved_map_id=lambda: None, segments=lambda: None):
         """rooms(): room ids of the current map (§6.5), or None while no map is known. saved_map_id(): the map id
-        to select before a room clean (option select_saved_map_before_room_clean, PROTOCOL §9), or None."""
-        self.robot, self.rooms, self.saved_map_id = robot, rooms, saved_map_id
+        to select before a room clean (option select_saved_map_before_room_clean, PROTOCOL §9), or None.
+        segments(): HA segment id -> room id of the current map (§2.3), or None while no map is known."""
+        self.robot, self.rooms, self.saved_map_id, self.segments = robot, rooms, saved_map_id, segments
         self._map_waiting = False  # a 6/1 request waits for its reply
         self._last_step = -math.inf  # loop time of the last remote step sent
         self._last_move = -math.inf  # loop time of the last non-zero remote step sent
@@ -204,6 +205,22 @@ class Commands:
             self._spawn(self._provider_send(name, params))
         else:
             log.info("send_command %.40r refused: not in the command table", name)
+
+    def clean_segments(self, payload):
+        """§2.3 `vacuum.clean_area`: a JSON list of segment ids -> one clean_segment of their rooms, in that order.
+        Ids of another saved map are left out, as the integration does [Tasshack: vacuum.py `async_clean_segments`],
+        and so are ids of a room the map no longer has [inferred]; with none left the command is refused."""
+        ids, known = _segment_ids(payload), self.segments()
+        rooms = [known[i] for i in ids if i in known] if ids and known else []
+        why = ("not a JSON list of segment ids" if not ids else "no map yet" if known is None else
+               "no segment of the current map" if not rooms else None)
+        if why:
+            log.info("clean_segments refused: %s", why)
+            return
+        if len(rooms) < len(ids):
+            log.info("clean_segments: %d of %d segments not on the current map, left out", len(ids) - len(rooms),
+                     len(ids))
+        self._clean_segment({"segments": rooms})
 
     async def _provider_send(self, name, params):
         try:
@@ -481,6 +498,17 @@ def _command(payload):
         return None
     name = obj.pop("command")
     return name, obj
+
+
+def _segment_ids(payload):
+    """The segment ids of a clean_segments payload (a JSON list of strings), or None."""
+    if not isinstance(payload, bytes) or len(payload) > PAYLOAD_MAX:
+        return None
+    try:
+        ids = json.loads(payload.decode("utf-8"))
+    except (ValueError, RecursionError):
+        return None
+    return ids if isinstance(ids, list) and all(isinstance(i, str) for i in ids) else None
 
 
 def _unique(pairs):

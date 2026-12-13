@@ -1,6 +1,9 @@
 """STUN / agent server on UDP 20002 (VIDEO §5.5): classic RFC 3489 answers and the `06 fc` forward.
 
-Only datagrams from LAN addresses, the host itself and the robot (`device_ip`) are handled (PHASE2 §C3)."""
+Only datagrams from LAN addresses, the host itself and the robot (`device_ip`) are handled (PHASE2 §C3).
+
+With `advertised` (the hub behind a port forward), the agent shows itself and every peer on this host as that
+address, so the robot is only ever told addresses it can reach; forwards aimed at it go to this host."""
 import asyncio
 import ipaddress
 import logging
@@ -50,11 +53,12 @@ def _ip(text):
 
 
 class Agent:
-    def __init__(self, device_ip=None):
+    def __init__(self, device_ip=None, advertised=None):
         self._robot_seen = {}  # (ip, port) -> last seen
         self._probes = set()  # NAT probe ports, not the video socket
         self.routes = {}  # peer address -> transport that peer last used for STUN
         self.robot = _ip(device_ip) if device_ip else None
+        self.advertised = advertised
 
     @property
     def robot_addr(self):
@@ -82,7 +86,13 @@ class Agent:
         if not self.allowed(addr[0]):
             log.debug("dropped a datagram from a non-LAN, non-robot source")
             return
-        answer = reply(data, addr, local)
+        shown_local, shown_peer = local, addr
+        if self.advertised:
+            shown_local = (self.advertised, local[1])
+            if addr[0] == local[0] or _ip(addr[0]) in LOOPBACK:
+                # inferred: the forward keeps the source port of this host's UDP (static-port outbound NAT)
+                shown_peer = (self.advertised, addr[1])
+        answer = reply(data, shown_peer, shown_local)
         if answer is not None:
             if self.robot is not None and _ip(addr[0]) == self.robot:
                 self._note_robot(addr, probe=len(data) > 20)
@@ -99,6 +109,8 @@ class Agent:
                       data[:4].hex(), len(data), addr)
             return
         dest, out = fwd
+        if self.advertised and dest[0] == self.advertised:
+            dest = (local[0], dest[1])  # a peer on this host, as shown to the robot
         if not any(ipaddress.ip_address(dest[0]) in net for net in LAN):
             log.debug("dropped a forward to a non-LAN address")  # never an open UDP relay
             return
@@ -125,11 +137,11 @@ class _Socket(asyncio.DatagramProtocol):
             self.on_lost(exc)
 
 
-async def start(ips, port, device_ip=None, on_lost=None, transports=None):
+async def start(ips, port, device_ip=None, on_lost=None, transports=None, advertised=None):
     """One socket per local IP, so replies leave from the IP the peer sent to. Returns (agent, transports).
     on_lost(exc) runs when a socket closes. transports: a list to fill, so a caller can close the sockets
-    already open when a later bind fails."""
-    agent = Agent(device_ip)
+    already open when a later bind fails. advertised: see the module docstring."""
+    agent = Agent(device_ip, advertised)
     loop = asyncio.get_running_loop()
     transports = [] if transports is None else transports
     for ip in ips:

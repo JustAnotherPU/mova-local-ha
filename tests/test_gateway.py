@@ -74,6 +74,20 @@ def test_aes_matches_fips197_and_openssl():
         aes.cbc(b"short", key, gateway.IV)
 
 
+def test_gateway_binds_bind_ip_and_tells_the_robot_stun_ips(tmp_path, hub_files):
+    async def go():
+        hub = await started(make_cfg(tmp_path, hub_files, stun_ips=["192.0.2.5"], bind_ip="127.0.0.1",
+                                     gateway="on", gateway_port=0))
+        try:
+            assert hub.gw.sockets[0].getsockname()[0] == "127.0.0.1"
+            assert hub.broker.gateway == {"gatewayhost": "192.0.2.5", "gatewayprotocol": "http"}
+            status, reply = await post(hub, "/v1/config/p2p", {"s": "x"})
+            assert status == 200 and opened(reply)["Config"]["gatewayhost"] == "192.0.2.5"
+        finally:
+            await hub.stop()
+    run(go())
+
+
 def test_gateway_answers_ntp_config_and_takes_the_p2p_report(tmp_path, hub_files):
     async def go():
         hub = await started(make_cfg(tmp_path, hub_files, gateway="on", gateway_port=0))
