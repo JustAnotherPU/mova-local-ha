@@ -550,6 +550,21 @@ def test_ports_list_follows_options():
     assert {(20002, "udp", ADV), (80, "tcp", ADV)} <= set(ports)  # no one address: the hub keeps advertise_host
 
 
+@pytest.mark.parametrize("kw,warns", [
+    (dict(hub=True, hub_gateway="on", hub_gateway_port=18081), True),
+    (dict(hub=True, hub_gateway="on"), False),
+    (dict(hub=True, hub_gateway_port=18081), False),
+    (dict(hub_gateway="on", hub_gateway_port=18081), False),
+])
+def test_start_warns_about_another_gateway_port(tls_files, tmp_path, fakes, caplog, kw, warns):
+    async def go():
+        app = await entry.start(wcfg(tls_files, tx_product_key=PK, tx_device_name=DN, tx_device_secret=SECRET, **kw),
+                                tmp_path, "127.0.0.1")
+        await entry.stop(app)
+    run(go())
+    assert any("forward port 80" in r.getMessage() for r in caplog.records) == warns
+
+
 def test_start_hub_passes_bind_host_and_the_gateway_port(monkeypatch):
     seen = {}
 

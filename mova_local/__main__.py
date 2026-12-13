@@ -586,6 +586,9 @@ async def start(cfg, root, host=None):
         check = await preflight.check_advertise_host(cfg.advertise_host, cfg.bind_host, cfg.hub)
         if not check.ok:
             log.error("%s", check.message)
+    if cfg.hub and cfg.hub_gateway != "off" and cfg.hub_gateway_port != 80:
+        log.warning("hub_gateway_port is %d, but the robot always calls port 80: the router must forward port 80 to it",
+                    cfg.hub_gateway_port)
     if not cfg.mqtt_host:
         cfg = await asyncio.to_thread(mqtt_from_supervisor, cfg, await supervisor_get("/services/mqtt"))
     if cfg.hub and not cfg.rt_url:
