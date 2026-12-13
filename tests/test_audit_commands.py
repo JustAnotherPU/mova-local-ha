@@ -262,6 +262,17 @@ def test_cleaning_mode_refused_when_the_read_fails(tmp_path):
     drive(tmp_path, PLAIN, body)
 
 
+def test_mop_pad_humidity_in_4_23_refused_when_the_read_fails(tmp_path):  # PLAIN has no 28.1: byte 2 of 4.23
+    async def body(robot, cmd):
+        async def fail(pairs, timeout=8.0, origin=None):
+            raise TimeoutError()
+        robot.get_properties = fail
+        cmd.select("mop_pad_humidity", b"moist")
+        await asyncio.sleep(0.05)
+        assert robot.calls == []
+    drive(tmp_path, PLAIN, body)
+
+
 @pytest.mark.parametrize("group", [-1, 0x100000000, 10 ** 400])
 def test_cleaning_mode_out_of_range_refused(tmp_path, group):
     assert entities.select_write({(4, 23): (group, 0)}, "cleaning_mode", "sweeping") is None

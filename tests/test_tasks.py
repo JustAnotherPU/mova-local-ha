@@ -91,6 +91,12 @@ def test_clean_spot_payload():
     assert task_call(ctx) == (20, '{"points":[[5,6,1,2,3]]}')
 
 
+def test_water_from_4_23_without_28_1():
+    ctx = FakeCtx({(4, 4): 2, (4, 23): 0x010000})  # byte 2 of 4.23 = 1: slightly dry (as clean_segment)
+    send(ctx, "clean_spot", {"points": [5, 6]})
+    assert task_call(ctx) == (20, '{"points":[[5,6,1,2,1]]}')
+
+
 def test_goto_payload():
     ctx = FakeCtx()
     send(ctx, "goto", {"x": 1000, "y": -20})

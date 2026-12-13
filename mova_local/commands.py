@@ -171,14 +171,15 @@ class Commands:
         if suffix not in ent.SELECTS or option not in ent.select_options(suffix, model):
             log.info("select %s refused: not one of its options", suffix if suffix in ent.SELECTS else "?")
             return
-        if not ent.select_available(c, suffix) or ent.select_write(c, suffix, option, model) is None:
+        target = ent.select_write(c, suffix, option, model) if ent.select_available(c, suffix) else None
+        if target is None:
             log.info("select %s refused: unavailable", suffix)
             return
 
         def build():  # values read at send time, so a waiting write keeps the newest other bytes of 4.23
             write = ent.select_write(c, suffix, option, model) if ent.select_available(c, suffix) else None
-            return None if write is None else set_prop(*write)
-        if suffix == "cleaning_mode":  # the other bytes of 4.23 come from a read right before the write
+            return None if write is None or write[0] != target[0] else set_prop(*write)  # moved by the read: refused
+        if target[0] == (4, 23):  # the other bytes of 4.23 come from a read right before the write
             fresh(build, ((4, 23),))
         self._limited(f"select/{suffix}", "replace", build)
 
@@ -264,7 +265,7 @@ class Commands:
         def build():
             suction = ent.num(c, FAN)
             suction = suction if suction in range(4) else 1
-            water = WATER_LEVEL.get(ent.humidity(ent.num(c, (28, 1))), 2)
+            water = WATER_LEVEL.get(ent.select(c, "mop_pad_humidity")[0], 2)
             selects = json.dumps({"selects": [[i, repeats, suction, water, 1] for i in ids]}, separators=(",", ":"))
             return "action", {"siid": CLEAN[0], "aiid": CLEAN[1], "in": [
                 {"piid": 1, "value": ROOM_CLEAN}, {"piid": 10, "value": selects}]}, None

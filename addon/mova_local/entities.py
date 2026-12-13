@@ -467,6 +467,16 @@ def select_options(suffix, model=None):
     return SELECTS[suffix][1]
 
 
+def group_humidity(c):
+    """Byte 2 of 4.23 when it is a humidity level (1..3) and the robot reports no 28.1, else None (§5.4)
+    [T dreame/device.py:1049-1078]; observed on r2257o: no 28.1, 4.23 = 0x030000 while the integration showed wet."""
+    if num(c, (28, 1)) is not None:  # 28.1 wins
+        return None
+    group = num(c, (4, 23))
+    level = None if group is None or not 0 <= group <= 0xFFFFFFFF else (group >> 16) & 0xFF
+    return level if level in t.MOP_PAD_HUMIDITY_NAMES else None
+
+
 def humidity(value):
     """28.1 wetness -> humidity key: below 6 slightly dry, above 26 wet, else moist (§5.4)."""
     return None if value is None else "slightly_dry" if value < 6 else "wet" if value > 26 else "moist"
@@ -485,6 +495,9 @@ def select(c, suffix, model=None):
     elif suffix == "mop_pad_humidity":
         value = num(c, (28, 1))
         key = humidity(value)
+        level = group_humidity(c)
+        if level is not None:  # no 28.1: the level in byte 2 of 4.23
+            value, key = level, t.MOP_PAD_HUMIDITY_NAMES[level]
     elif suffix == "cleaning_route":
         value = auto_switch(c, CLEAN_ROUTE)
         key = {4: "quick", 1: "standard"}.get(value)
@@ -544,5 +557,7 @@ def select_write(c, suffix, option, model=None):
     if suffix == "suction_level":
         return (4, 4), SELECTS[suffix][1].index(option)
     if suffix == "mop_pad_humidity":
+        if group_humidity(c) is not None:  # §5.4: byte 2 replaced, the other bytes kept
+            return (4, 23), (num(c, (4, 23)) & ~0xFF0000) | (t.MopPadHumidity[option.upper()] << 16)
         return (28, 1), HUMIDITY_WRITE[option]
     return (28, 46), SELECTS[suffix][1].index(option)  # mop_temperature

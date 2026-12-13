@@ -229,6 +229,26 @@ def test_select_writes(tmp_path, suffix, option, call):
         await settle(cmd, 0.15)
         assert robot.calls == [call]
         assert robot.reads[0][-1] == (call[1][0]["siid"], call[1][0]["piid"])  # the written property is read back
+    drive(tmp_path, {**PLAIN, (28, 1): 16}, body)  # 28.1 known: the humidity is written there
+
+
+@pytest.mark.parametrize("option, value", [("slightly_dry", 0x011E01), ("moist", 0x021E01), ("wet", 0x031E01)])
+def test_mop_pad_humidity_without_28_1_writes_byte_2_of_a_fresh_4_23(tmp_path, option, value):
+    async def body(robot, cmd):
+        robot.fresh = {(4, 23): 0x021E01}  # newer than the cached 0x030200
+        cmd.select("mop_pad_humidity", option.encode())
+        await settle(cmd, 0.15)
+        assert robot.reads[0] == [(4, 23)] and robot.calls == [prop(4, 23, value)]  # bytes 0 and 1 kept
+    drive(tmp_path, PLAIN, body)
+
+
+@pytest.mark.parametrize("group", [0x040000, 0x100030000])
+def test_mop_pad_humidity_refused_when_the_fresh_4_23_moves_the_write_to_28_1(tmp_path, group):
+    async def body(robot, cmd):
+        robot.fresh = {(4, 23): group}  # byte 2 no longer a level (or 4.23 out of range): the write would go to 28.1
+        cmd.select("mop_pad_humidity", b"wet")
+        await settle(cmd, 0.15)
+        assert robot.reads[0] == [(4, 23)] and robot.calls == []
     drive(tmp_path, PLAIN, body)
 
 
@@ -310,6 +330,14 @@ def test_clean_segment_two_rooms_repeats_two(tmp_path):
         await settle(cmd)
         assert robot.calls == [clean([3, 2, 2, 3, 1], [5, 2, 2, 3, 1])]  # suction 4.4, water from 28.1 (wet = 3)
     drive_rooms(tmp_path, {(4, 4): 2, (28, 1): 27}, body)
+
+
+def test_clean_segment_water_from_4_23_without_28_1(tmp_path):
+    async def body(robot, cmd):
+        cmd.send_command(b'{"command":"clean_segment","segments":[3]}')
+        await settle(cmd)
+        assert robot.calls == [clean([3, 1, 2, 1, 1])]  # byte 2 of 4.23 = 1: slightly dry
+    drive_rooms(tmp_path, {(4, 4): 2, (4, 23): 0x010000}, body)
 
 
 def test_clean_segment_defaults_and_single_id(tmp_path):

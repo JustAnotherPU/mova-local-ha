@@ -21,7 +21,7 @@ model; F4's model has no bounds). The 4/1 status comes from the fixed STATUS tab
 can reach fast mapping (21) or mapping (2): those stay ingress-only with a ticket (guard R14).
 
 Suction and water in the area and point items: as `commands._clean_segment` (cached 4.4, default 1; the humidity
-level 1..3 read from 28.1, default 2). Tasshack takes `status.suction_level` and `status.water_volume`
+level 1..3 from 28.1, else byte 2 of 4.23; default 2). Tasshack takes `status.suction_level` and `status.water_volume`
 [T dreame/device.py:4779-4791, 5004-5012], and on a self-wash base `water_volume` is the mop pad humidity level
 derived from the wetness level [T dreame/device.py:8151-8166].
 
@@ -94,7 +94,7 @@ def _repeats(params):
 def _settings(c):
     """(suction, water) exactly as commands._clean_segment builds them."""
     suction = ent.num(c, FAN)
-    return (suction if suction in range(4) else 1), WATER_LEVEL.get(ent.humidity(ent.num(c, (28, 1))), 2)
+    return (suction if suction in range(4) else 1), WATER_LEVEL.get(ent.select(c, "mop_pad_humidity")[0], 2)
 
 
 def _keys(params, allowed, required):
