@@ -133,6 +133,7 @@ Responder (subscribes on loopback):
   - destination port in bytes 2-3 (big-endian) and destination IPv4 in bytes 4-7;
   - send `pkt[0:2] + pkt[8:]` to that destination, from the socket that destination last used for STUN (default: the receiving socket).
 - Bind one socket per local IP. Replies must leave from the IP the peer sent to.
+- Dreame robots (`vendor: dreame`): the hub keeps the robot's newest STUN source address seen in the last 25 s, NAT probe ports excluded, and builds the xp2p info from it instead of using the reported `_sys_xp2p_info` [observed on the X50, PR #13].
 - The robot and the client must use the same agent IP. A private LAN IP works when both use it [unverified].
 - Behind a port forward (`bind_host` with the hub) [observed on an r9419h behind an OPNsense forward, 12/2026]: the agent binds `bind_host` and is advertised as `advertise_host`. It reports `advertise_host` as SOURCE/CHANGED to everyone, and as the MAPPED address of peers on this host (keeping their port), so our client's offers name only addresses the robot can reach; our client takes the agent address it sends in its offers from that SOURCE. A forward aimed at `advertise_host` goes to this host. The forward must keep the robot's source address (`device_ip`). The direct legs need no router rule: with the router rewriting this host's UDP source port, video still flowed, so the robot answers where a packet came from [observed on the r9419h].
 - Self-check: `stun_local.py test` asserts a 56-byte reply and the forward rewrite [observed].
@@ -162,11 +163,13 @@ Our client, `python -m mova_local.hub.xnet` [observed; runs against the robot si
   - 404 if the hub URL or the PIN is not configured;
   - otherwise open a viewer and proxy the hub's `/live.flv` in 64 KiB chunks (connect timeout 5 s, read timeout 20 s, no total timeout);
   - upstream non-200 → 502;
+  - Dreame robots with the Tencent keys set: the robot's video SDK reaches the hub only after the monitor start, so a hub 503 is retried every 2 s for up to 20 s [observed on the X50, PR #13].
   - always close the viewer when the response ends (shielded from cancellation).
 - Open (under a lock):
   1. `viewers += 1`. If that is not the first viewer, return.
   2. New session. PIN unlock.
   3. Monitor start: aiid 1 piid 1 `{"operType":"monitor","operation":"start","token":"<non-empty>","channelId":"<non-empty>","encryptionKey":"<non-empty>","session":S}`. Locally the three values are unused, but they must be non-empty.
+     Dreame robots with the Tencent keys set send the Dreame app's values instead: `"token":"tx","channelId":"<PK>/<DN>"`, no `encryptionKey` [observed, PR #13].
   4. Start the keep-alive task.
   5. If step 2 or 3 fails, `viewers -= 1` and fail. Otherwise later viewers would skip the start.
 - Keep-alive: every 20 s send aiid 1 piid 6 `{"operType":"keep_alive","session":S}`. A healthy reply has `out[0].value == "ok"`. Log anything else.
@@ -175,9 +178,11 @@ Our client, `python -m mova_local.hub.xnet` [observed; runs against the robot si
 - Measured: HA snapshot 3.6 s; first HA HLS segment after 8.8 s; 70-85 s continuous viewing; start/end pairs clean [unverified].
 - Each add-on rebuild or restart drops the robot's MQTT link for about 30 s [unverified].
 
+- `dev_auth`: the robot asks it on its own `/query/` topic (params `sn`, `timezone`); the add-on replies `{"method":"dev_auth","params":{"code":200}}`. The X50 needs it before it starts its video SDK [observed, PR #13]. The V50 asks it about 20 s after a reboot and took the same reply without asking again [observed 2026-12-13].
+
 ### 5.8 Local gateway (option `hub_gateway`)
 Some robots will not start video until their SDK reaches the Tencent gateway (`ap-singapore.gateway.iotvideo.tencentcs.com`, HTTPS): the Dreame X50 Ultra EU does this ([PR #13](https://github.com/JustAnotherPU/mova-local-ha/pull/13)). The SDK has a plain-HTTP gateway mode, and the hub can switch it to that mode and answer it. Found in the V50's SDK (2.4.50) and run in an emulator with no network [observed]; not yet run on an X50.
-- `hub_gateway: on`: 2 s after the SDK's first time request (`$sys/operation`), the hub publishes `{"method":"configureP2P","clientToken":"mova-local","params":{"gatewayhost":"<HUB_IP>","gatewayprotocol":"http"}}` on `$video/down/service/<PK>/<DN>`, once per connection. The SDK answers `configureP2PReply` (code 0) on `$video/up/service/<PK>/<DN>`.
+- `hub_gateway: on`: 2 s after the SDK's first time request (`$sys/operation`) or its subscription to `$video/down/service/<PK>/<DN>`, whichever comes first, the hub publishes `{"method":"configureP2P","clientToken":"mova-local","params":{"gatewayhost":"<HUB_IP>","gatewayprotocol":"http"}}` on `$video/down/service/<PK>/<DN>`, once per connection. The SDK answers `configureP2PReply` (code 0) on `$video/up/service/<PK>/<DN>`.
 - Never send it in the same burst as the SUBACK: the V50's `vm_tx` then segfaults on every start (its handler runs before its own setup is done) [observed in the emulator].
 - The SDK saves the setting (`/data/image/upload/tc_iot_video_cfg.conf` in the emulator) and uses it again after a restart, before it connects to MQTT [observed in the emulator; on the robot: unverified].
 - It then POSTs to `<HUB_IP>` port 80 (always 80 in this mode; behind a port forward the hub can listen elsewhere, `hub_gateway_port`). Bodies are base64 of AES-128-CBC (key = the first 16 characters of the device secret text, IV = sixteen ASCII `0`, zero padding). `X-TC-Signature` is an HMAC-SHA256 with the device secret text; the hub refuses a bad signature (401) and, with `device_ip` set, any other sender (403).
