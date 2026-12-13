@@ -582,6 +582,10 @@ async def start(cfg, root, host=None):
     if not cfg.advertise_host:
         cfg = dataclasses.replace(cfg, advertise_host=await find_advertise_host())
         log.info("advertise_host not set: using %s (confirm it on the setup page)", cfg.advertise_host or "none")
+    if host is None:  # also in the log: a failed bind below ends the start before the setup page is up
+        check = await preflight.check_advertise_host(cfg.advertise_host, cfg.bind_host, cfg.hub)
+        if not check.ok:
+            log.error("%s", check.message)
     if not cfg.mqtt_host:
         cfg = await asyncio.to_thread(mqtt_from_supervisor, cfg, await supervisor_get("/services/mqtt"))
     if cfg.hub and not cfg.rt_url:

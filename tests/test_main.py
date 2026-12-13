@@ -466,6 +466,17 @@ def test_host_network_binds(tls_files, tmp_path, monkeypatch):
     run(go())
 
 
+def test_start_logs_a_failed_advertise_host_check(tls_files, tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(entry.preflight, "is_local", lambda ip: True)
+
+    async def go():
+        app = await entry.start(wcfg(tls_files, advertise_host="192.0.2.1", bind_host="127.0.0.1"), tmp_path)
+        await entry.stop(app)
+    run(go())
+    errors = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+    assert len(errors) == 1 and "192.0.2.1" in errors[0] and "bind_host 127.0.0.1" in errors[0]
+
+
 # ---- setup routes: preflight and restart
 
 @pytest.fixture
