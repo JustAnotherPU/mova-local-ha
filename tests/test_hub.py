@@ -19,6 +19,7 @@ import mova_local.hub as hubpkg
 from mova_local.hub import HubConfig, HubConfigError, decode_secret, load, read_secret, start_embedded, stun
 from mova_local.hub import flv as flvmod
 from mova_local.hub import flv_fanout
+from mova_local.hub import talk as talkmod
 from mova_local.hub.mqtt import find_xp2p, psk_context, psk_selftest
 from mova_local.hub.xnet import info as xinfo
 
@@ -282,6 +283,46 @@ def test_the_puller_is_stopped_when_the_wait_for_video_is_cancelled(tmp_path, hu
             assert status == 502
             w.close()
             assert puller_log(tmp_path) == (1, 1)
+        finally:
+            await h.hub.stop()
+    run(go())
+
+
+def stubborn_puller(tmp_path, monkeypatch, body):
+    """A fake puller that ignores SIGTERM, as ours does during its handshake; each logs its pid."""
+    fake_puller(tmp_path, monkeypatch, "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+                                       f"open({str(tmp_path / 'pids')!r}, 'a').write(f'{{os.getpid()}}\\n')\n" + body)
+
+
+def running(tmp_path):
+    """For each puller started: is it still there?"""
+    return [Path(f"/proc/{pid}").exists() for pid in (tmp_path / "pids").read_text().split()]
+
+
+@pytest.mark.skipif(not Path("/proc/self").exists(), reason="looks for the pullers in /proc")
+@pytest.mark.parametrize("streams", [False, True])
+def test_no_second_puller_when_the_teardown_is_cancelled(tmp_path, hub_files, monkeypatch, streams):
+    """The last viewer leaves while a puller that gave no data, or whose stream ended, is being stopped."""
+    start = flv_tags.START + flv_tags.key(0)
+    stubborn_puller(tmp_path, monkeypatch, f"sys.stdout.buffer.write({start!r}); sys.stdout.flush()\n"
+                                           "time.sleep(0.3); os.close(1); time.sleep(30)\n"
+                    if streams else "time.sleep(30)\n")
+    monkeypatch.setattr(flvmod, "FIRST_CHUNK", 0.5)
+    monkeypatch.setattr(flv_fanout, "JOIN_TIMEOUT", 1.0)
+    monkeypatch.setattr(talkmod, "KILL_AFTER", 1.5)
+
+    async def go():
+        h = await ready_hub(tmp_path, hub_files)
+        try:
+            status, _, _, w = await flv_get(h.flv_port, "/live.flv")
+            assert status == (200 if streams else 502)
+            await asyncio.sleep(0.6 if streams else 0)
+            w.close()
+            await asyncio.sleep(0.2)  # the hub notices
+            again = asyncio.ensure_future(flv_get(h.flv_port, "/live.flv"))
+            await until(lambda: len(running(tmp_path)) == 2)
+            assert running(tmp_path) == [False, True]
+            (await again)[3].close()
         finally:
             await h.hub.stop()
     run(go())

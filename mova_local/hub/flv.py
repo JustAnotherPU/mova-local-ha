@@ -47,6 +47,16 @@ def puller(cfg, info, agent_port):
     return [sys.executable, "-m", "mova_local.hub.xnet", "live", info, agent, cfg.product_key, cfg.device_name]
 
 
+async def stop(proc):
+    """end(proc), finished even when the caller is cancelled meanwhile: the next puller starts once it returns."""
+    ending = asyncio.ensure_future(end(proc))
+    try:
+        await asyncio.shield(ending)
+    except asyncio.CancelledError:
+        await ending  # the shield alone would let the caller go before the puller is gone
+        raise
+
+
 class Flv:
     stun = None  # set with xp2p_from_stun
 
@@ -105,12 +115,12 @@ class Flv:
         try:
             first = await asyncio.wait_for(proc.stdout.read(httpd.CHUNK), FIRST_CHUNK)
         except asyncio.CancelledError:
-            await end(proc)
+            await stop(proc)
             raise
         except TimeoutError:
             first = b""
         if not first:
-            await end(proc)
+            await stop(proc)
             log.debug("the puller gave no data (exit %s)", proc.returncode)  # expected while the robot starts up
             return 502, {"error": "no video from the robot"}, {}
         head, deadline = bytearray(first), asyncio.get_running_loop().time() + VIDEO_WAIT
@@ -119,12 +129,12 @@ class Flv:
             try:
                 piece = await asyncio.wait_for(proc.stdout.read(httpd.CHUNK), left) if left > 0 else b""
             except asyncio.CancelledError:
-                await end(proc)
+                await stop(proc)
                 raise
             except TimeoutError:
                 piece = b""
             if not piece:
-                await end(proc)
+                await stop(proc)
                 log.warning("the robot sent no video in its first %.0f s (audio only, %d bytes)", VIDEO_WAIT, len(head))
                 return 502, {"error": "no video from the robot (audio only)"}, {}
             head += piece
@@ -135,7 +145,7 @@ class Flv:
         async def close():
             if self.talk is not None and self.talk.live is live:
                 self.talk.live = None  # before the puller is told to stop: a later talk opens its own connection
-            await end(proc)
+            await stop(proc)
 
         async def read():
             try:
