@@ -283,6 +283,7 @@ Each row exists only once the robot answered its property (PHASE2 §A). Writes a
 | `dynamic_obstacle_cleaning` | switch (changed) | 28.18 | | on while 4.22 value 2 is off: 4.22 \| 2 and 28.18 = 1 |
 | `ai_pet_detection` | switch (changed) | 4.22 value 16 | | the app's pet care: 4.22, 4.50 `PetPartClean` (when in the list) and, on, 15.1 = 2 |
 | `video_prompt_level` | select (new) | 4.50 `MonitorPromptLevel` | `weak` (0), `strong` (1), `quiet` (2) | 4.50 |
+| `mopping_type` | select (new) | 4.50 `CleanType` | `daily` (0), `accurate` (1), `deep` (2) | 4.50. Not built when 4.50 also lists `CleanRoute`: the route select covers it [Tasshack: select.py `MOPPING_TYPE`]. Tasshack also needs a self-wash base and no custom mopping route (a flag of its model table); neither is checked here. Unavailable while `task_open` [Tasshack: types.py `PROPERTY_AVAILABILITY`] |
 | `voice_assistant_language` | select (changed) | 7.10, 7.15 | the codes of 7.15 (comma list) plus the current 7.10; today's fixed list without 7.15 | 7.10; with 7.5 = 1 first in the same set when the assistant is off |
 | `acknowledge_self_clean_error` | button (new, `station.py`) | 28.32 | available while 28.32 ≠ 0 | 28.32 = 0 |
 
