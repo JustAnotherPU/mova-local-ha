@@ -373,6 +373,21 @@ def test_a_viewer_who_comes_while_an_ended_puller_stops_gets_a_new_one(tmp_path,
     run(go())
 
 
+def test_a_puller_that_cannot_start_is_logged(tmp_path, hub_files, monkeypatch, caplog):
+    monkeypatch.setattr(flvmod, "puller", lambda *_: [str(tmp_path / "missing")])
+
+    async def go():
+        h = await ready_hub(tmp_path, hub_files)
+        try:
+            status, _, _, w = await flv_get(h.flv_port, "/live.flv")
+            assert status == 500
+            w.close()
+            assert [r.exc_info[0] for r in caplog.records if r.name == flv_fanout.__name__] == [FileNotFoundError]
+        finally:
+            await h.hub.stop()
+    run(go())
+
+
 def test_live_flv_streams_the_puller_and_stops_it(tmp_path, hub_files, monkeypatch):
     flv = flv_tags.START + flv_tags.key(0) + flv_tags.inter(1, 70000)
     live_puller(tmp_path, monkeypatch, flv, flv_tags.inter(2))

@@ -85,6 +85,9 @@ class Feed:
                 await body.aclose()
         except ValueError:
             log.warning("live video: the puller's stream is not valid FLV")
+        except Exception:
+            log.exception("live video failed")
+            self.status = 500, {"error": "internal error"}, {}  # not 502: the add-on would pull again at once
         finally:
             if self.status is None:
                 self.status = CLOSED
