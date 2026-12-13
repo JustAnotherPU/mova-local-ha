@@ -567,6 +567,25 @@ def test_a_slow_viewer_is_dropped_and_the_others_go_on(tmp_path, hub_files, monk
     run(go())
 
 
+def test_viewers_that_keep_up_survive_a_stalled_hub(tmp_path, hub_files, monkeypatch, caplog):
+    """After the stall the backlog comes at once, more tags than a viewer's queue holds."""
+    live_puller(tmp_path, monkeypatch, flv_tags.START + flv_tags.key(0), flv_tags.inter(1), every=0.002)
+
+    async def go():
+        h = await ready_hub(tmp_path, hub_files)
+        try:
+            both = await asyncio.gather(*(flv_get(h.flv_port, "/live.flv") for _ in range(2)))
+            time.sleep(1)  # blocks the event loop
+            for _, _, r, _ in both:
+                await asyncio.wait_for(r.readexactly(600 * len(flv_tags.inter(1))), 5)
+            assert "reads too slowly" not in caplog.text and puller_log(tmp_path) == (1, 0)
+            for v in both:
+                v[3].close()
+        finally:
+            await h.hub.stop()
+    run(go())
+
+
 @pytest.mark.parametrize("data", [b"not an flv stream", flv_tags.HEADER + b"\x09" + b"\xff" * 30])
 def test_live_flv_502_on_a_broken_stream(tmp_path, hub_files, monkeypatch, data):
     live_puller(tmp_path, monkeypatch, data)

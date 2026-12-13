@@ -125,6 +125,8 @@ class Feed:
                     break
                 tag = bytes(buffer[:end])
                 del buffer[:end]
+                if any(queue.full() for queue in self.listeners):
+                    await asyncio.sleep(0.05)  # a backlog comes faster than any viewer gets its turn to read
                 self._publish(tag)
 
     def _publish(self, tag):
