@@ -11,7 +11,8 @@ Conventions and placeholders: `PROTOCOL.md` §0 and `EXTRAS.md` (`<DID>`, `<P>` 
 Evidence tags in this file:
 - `[observed]`: seen in the state dump of a running setup (all entities of one robot, fw 4.3.9, taken while docked), in its dashboard page and HA packages, or in this repo's code.
 - `[Tasshack]`: read from the source of Tasshack dreame-vacuum v2.0.3 (MIT). File names are given, line numbers are not.
-- `[inferred]`: a decision or reasoning of this spec. Everything about Home Assistant's own MQTT platforms is `[inferred]`: no HA source was available when this was written (§12 Q1).
+- `[inferred]`: a decision or reasoning of this spec. Everything about Home Assistant's own MQTT platforms is `[inferred]` unless tagged `[HA: <file>]`: no HA source was available when this spec was first written (§12 Q1).
+- `[HA: <file>]`: read from Home Assistant core 2026.12.2, `homeassistant/components/<file>`.
 
 "The page" is the user's custom dashboard page. "The packages" are the user's HA packages (notifications, extras, say, assistant). Neither is in this repo.
 
@@ -69,6 +70,8 @@ Fixed command table. Anything else is refused and logged by name. There is no pa
 | `request_map` | none | | §6.4 map request |
 
 - `clean_segment` honours the existing option `select_saved_map_before_room_clean` (PROTOCOL §9) [inferred].
+- `vacuum.clean_area` (HA's areas, Home Assistant 2026.5 or later): the vacuum also gets `clean_segments_command_topic` = `<base>/vacuum/clean_segments`, and the state JSON carries `segments` = `{"<map id>_<room id>": <room name>}` for the rooms of the saved map (§6.5) [HA: mqtt/vacuum.py]. HA turns its clean-area feature on with the first state that has segments, keeps the area-to-segment mapping itself, and publishes the mapped ids as one JSON list of strings [HA: vacuum/services.py, mqtt/vacuum.py]. The ids of the current map become one `clean_segment` of those rooms in that order (same validation, defaults and limit). Ids of another saved map are left out, as the integration does [Tasshack: vacuum.py `async_clean_segments`]; so are ids of a room the map no longer has [inferred]. Nothing left, not a JSON list of strings, or no map yet: refused. The map id keeps a room mapped on one saved map from standing in for the same room id on another.
+- Only the rooms of the current saved map are offered (the integration offers every saved map's rooms, grouped by map; HA's MQTT vacuum has no group). A renamed, new or removed room, or on a robot with several saved maps a switch to another map, replaces the list, and HA raises its "segments changed" repair until the area mapping is saved again [HA: mqtt/vacuum.py, vacuum/entity.py].
 - Refused while the robot is offline. Refusals are logged with the reason and never raised; HA gets no error back over MQTT [inferred]. The page shows its toast on the service call's own result, as it does today.
 
 ### 2.4 Edits to the page (exact)
@@ -89,7 +92,7 @@ Nothing else in the page changes: it reads states as raw keys, the map through `
 - `trigger.to_state.attributes.friendly_name` stays the same text if the names of §5 are used.
 
 ### 2.6 What goes away with the integration
-About 210 other entities (settings switches and numbers, do-not-disturb, per-room selects, saved-map cameras), all `dreame_vacuum.*` services (zones, map edit, room rename, restore map), history maps, the Wi-Fi map, obstacle photos, HA's own room cleaning by area. The schedule, extra-zone and obstacle endpoints of EXTRAS stay. If one of these is missed later, it gets its own entity here; it is not a reason to keep the integration.
+About 210 other entities (settings switches and numbers, do-not-disturb, per-room selects, saved-map cameras), all `dreame_vacuum.*` services (zones, map edit, room rename, restore map), history maps, the Wi-Fi map, obstacle photos. HA's own room cleaning by area is back as `vacuum.clean_area` (§2.3). The schedule, extra-zone and obstacle endpoints of EXTRAS stay. If one of these is missed later, it gets its own entity here; it is not a reason to keep the integration.
 
 ## 3. Rules for every entity
 
@@ -144,9 +147,9 @@ Simplified from the integration's status logic [Tasshack: device.py]; each is a 
 Count: the consumers reference 51 distinct ids. 3 are not entities (§5.7), 4 are already published by this add-on, 1 is a camera that is neither the integration's nor this add-on's. That leaves 43 integration entities. The page needs 6 more that the id list missed (the map camera and five `*_time_left` sensors). This spec defines **49 entities**: 1 vacuum, 1 camera, 36 sensors, 1 binary sensor, 6 selects, 3 buttons, 1 switch.
 
 ### 5.1 `vacuum.<P>` (name: empty, so the entity carries the device name)
-MQTT vacuum, state schema. `supported_features`: `start`, `pause`, `stop`, `return_home`, `locate`, `status`, `fan_speed`, `send_command` [inferred names]. No battery feature (the battery sensor has it).
+MQTT vacuum, state schema. `supported_features`: `start`, `pause`, `stop`, `return_home`, `locate`, `status`, `fan_speed`, `send_command` [inferred names]. No battery feature (the battery sensor has it). Clean area has no name in this list: HA adds the feature itself once a state carries `segments` (§2.3) [HA: mqtt/vacuum.py].
 
-State JSON on `<base>/vacuum/state`: `{"state": <s>, "fan_speed": <f>}`.
+State JSON on `<base>/vacuum/state`: `{"state": <s>, "fan_speed": <f>}`, plus `segments` (§2.3) once a saved map with rooms is known.
 - `<s>` from 2.1 by the integration's table [Tasshack: vacuum.py `STATE_CODE_TO_STATE`], extracted into `tables.py`. In short:
 
 | HA state | Robot states (2.1 names) |
@@ -172,6 +175,7 @@ Commands on `<base>/vacuum/command` (payload = the HA command word [inferred]):
 | `locate` | 7/1 | [Tasshack] |
 | set fan speed | 4.4 = 0..3 | [Tasshack: `set_suction_level`] |
 | send command | §2.3 | |
+| clean area (`<base>/vacuum/clean_segments`) | §2.3 | [HA: mqtt/vacuum.py] |
 
 Attributes (`<base>/vacuum/attributes`). Only what the consumers read [observed in the page]:
 
