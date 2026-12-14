@@ -88,6 +88,60 @@ KEY_TEXT = re.compile(rb"[\x21-\x7e]{16}")  # docs/VIDEO.md §6: a 16-character 
 CANARY_AFTER = 15.0  # inferred: s after a Take photo before its album file is asked for (fmgr.sh encrypts it async)
 
 
+def _gif_sub_blocks(data, pos):
+    """Walks a GIF sub-block chain (length byte, that many bytes, repeat) to its terminator; the position
+    just after the terminator, or None if the chain runs past the end of `data`."""
+    while True:
+        if pos >= len(data):
+            return None
+        n = data[pos]
+        pos += 1
+        if n == 0:
+            return pos
+        pos += n
+        if pos > len(data):
+            return None
+
+
+def _gif_ok(data):
+    """True if `data` is a syntactically complete GIF, not just magic bytes (PR4): header, logical screen
+    descriptor, optional global colour table, at least one `0x2C` image block, and a `0x3B` trailer.
+    Trailing NUL padding after the trailer is allowed. `pet` album entries have never been exercised
+    upstream (docs/PHOTOS.md), so only the magic was ever checked; this walks the whole block stream."""
+    if not (data[:6] in (b"GIF87a", b"GIF89a") and len(data) >= 13):
+        return False
+    packed = data[10]
+    pos = 13
+    if packed & 0x80:  # global colour table
+        pos += 3 * (2 ** ((packed & 0x07) + 1))
+    saw_image = False
+    while pos < len(data):
+        tag = data[pos]
+        pos += 1
+        if tag == 0x3B:  # trailer
+            return saw_image and not data[pos:].strip(b"\x00")
+        if tag == 0x21:  # extension block: label byte, then a sub-block chain
+            if pos >= len(data):
+                return False
+            pos = _gif_sub_blocks(data, pos + 1)
+        elif tag == 0x2C:  # image descriptor: left/top/width/height (2 each) + packed byte
+            if pos + 9 > len(data):
+                return False
+            local_packed = data[pos + 8]
+            pos += 9
+            if local_packed & 0x80:  # local colour table
+                pos += 3 * (2 ** ((local_packed & 0x07) + 1))
+            if pos >= len(data):
+                return False
+            pos = _gif_sub_blocks(data, pos + 1)  # +1: the LZW minimum code size byte
+            saw_image = True
+        else:
+            return False
+        if pos is None:
+            return False
+    return False
+
+
 class Unencrypted(AlbumError):
     """The upload came back without the pwd layer: the robot may have taken its empty-pwd branch, which deletes the
     original (fds_hook.sh:280-287, 363). data: the plain file (perhaps the only copy left), or None."""
