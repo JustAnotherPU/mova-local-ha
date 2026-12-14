@@ -20,6 +20,12 @@ def raw(cache, key):
     return cache.get(key, (None,))[0]
 
 
+def absent(cache, key):
+    """True once a property read answered that the robot has no such property (robot._cache_items)."""
+    return (ABSENT, *key) in cache
+
+
+ABSENT = "absent"  # cache key (ABSENT, siid, piid): never a (siid, piid) of the robot
 INT_MIN, INT_MAX = -2 ** 63, 2 ** 64 - 1  # robot ints are 32/64-bit; anything wider is no value (audit 6)
 
 
@@ -468,9 +474,9 @@ def select_options(suffix, model=None):
 
 
 def group_humidity(c):
-    """Byte 2 of 4.23 when it is a humidity level (1..3) and the robot reports no 28.1, else None (§5.4)
+    """Byte 2 of 4.23 when it is a humidity level (1..3) and the robot answered that it has no 28.1, else None (§5.4)
     [T dreame/device.py:1049-1078]; observed on r2257o: no 28.1, 4.23 = 0x030000 while the integration showed wet."""
-    if num(c, (28, 1)) is not None:  # 28.1 wins
+    if num(c, (28, 1)) is not None or not absent(c, (28, 1)):  # 28.1 wins; one not read yet may still come
         return None
     group = num(c, (4, 23))
     level = None if group is None or not 0 <= group <= 0xFFFFFFFF else (group >> 16) & 0xFF

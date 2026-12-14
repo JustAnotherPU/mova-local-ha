@@ -5,6 +5,7 @@ import logging
 import pytest
 from conftest import DID, MODEL, UID, Client, running
 
+from mova_local import entities
 from mova_local.broker import Broker, RobotOffline
 from mova_local.config import Config
 from mova_local.guard import DEBUG, INTERNAL, RELAY, Denied, Guard
@@ -392,3 +393,24 @@ def test_each_new_robot_message_type_is_logged_once(caplog):
             r._on_publish("/status/1000000001/x/m/eu/", b'{"id":1,"data":{"method":"event_occured","params":{}}}')
     lines = [m for m in caplog.messages if "first robot publish" in m]
     assert len(lines) == 2 and "event_occured" in lines[1] and "data keys ['method', 'params']" in lines[1]
+
+
+def test_a_property_the_robot_lacks_is_marked_absent_until_a_value_comes(tls_files, tmp_path):
+    """entities.absent: an error code or an item left out of the answer marks it; a later value clears the mark."""
+    pairs = [(28, 1), (4, 23), (30, 9)]
+
+    async def body(b, robot, c):
+        task = asyncio.create_task(robot.get_properties(pairs, timeout=2))
+        cmd = await ctrl(c)
+        items = [i for i in items_for(cmd, {(4, 23): 0x030000}) if i["piid"] != 9]  # 28.1: code -1; 30.9: left out
+        items.append({"did": DID, "siid": [30], "piid": {}, "code": 0, "value": 1})  # robot data: never a crash
+        await reply(c, cmd["id"], items)
+        await task
+        assert entities.absent(robot.cache, (28, 1)) and entities.absent(robot.cache, (30, 9))
+        assert not entities.absent(robot.cache, (4, 23)) and (28, 1) not in robot.cache
+        task = asyncio.create_task(robot.get_properties([(28, 1)], timeout=2))
+        cmd = await ctrl(c)
+        await reply(c, cmd["id"], items_for(cmd, {(28, 1): 16}))
+        await task
+        assert robot.cache[(28, 1)][0] == 16 and not entities.absent(robot.cache, (28, 1))
+    with_robot(tls_files, tmp_path, body)

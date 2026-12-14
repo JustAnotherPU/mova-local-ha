@@ -10,7 +10,7 @@ import types
 
 import pytest
 
-from mova_local import commands
+from mova_local import commands, entities
 from mova_local.commands import Commands
 from mova_local.guard import INTERNAL, Guard
 from mova_local.store import Store
@@ -205,6 +205,7 @@ def test_robot_errors_are_logged_not_raised(tmp_path, caplog):
 
 SMART_OFF = '[{"k":"SmartHost","v":0},{"k":"CleanRoute","v":1}]'
 PLAIN = {(4, 50): SMART_OFF, (4, 23): 0x030200, (4, 26): 0, (4, 7): 0, (28, 46): 0}  # sweeping and mopping; bytes 1 and 2 carry
+NO_28_1 = {**PLAIN, (entities.ABSENT, 28, 1): 0}  # the robot answered that it has no 28.1
 # other settings; custom mode and task known (the gates fail closed)
 
 
@@ -239,7 +240,7 @@ def test_mop_pad_humidity_without_28_1_writes_byte_2_of_a_fresh_4_23(tmp_path, o
         cmd.select("mop_pad_humidity", option.encode())
         await settle(cmd, 0.15)
         assert robot.reads[0] == [(4, 23)] and robot.calls == [prop(4, 23, value)]  # bytes 0 and 1 kept
-    drive(tmp_path, PLAIN, body)
+    drive(tmp_path, NO_28_1, body)
 
 
 @pytest.mark.parametrize("group", [0x040000, 0x100030000])
@@ -249,6 +250,15 @@ def test_mop_pad_humidity_refused_when_the_fresh_4_23_moves_the_write_to_28_1(tm
         cmd.select("mop_pad_humidity", b"wet")
         await settle(cmd, 0.15)
         assert robot.reads[0] == [(4, 23)] and robot.calls == []
+    drive(tmp_path, NO_28_1, body)
+
+
+def test_mop_pad_humidity_goes_to_28_1_while_28_1_is_not_read_yet(tmp_path):
+    """Before the read that brings 28.1 (it comes after the core poll), a robot that has it must not get 4.23."""
+    async def body(robot, cmd):
+        cmd.select("mop_pad_humidity", b"moist")
+        await settle(cmd, 0.15)
+        assert robot.calls == [prop(28, 1, 16)]
     drive(tmp_path, PLAIN, body)
 
 
@@ -337,7 +347,7 @@ def test_clean_segment_water_from_4_23_without_28_1(tmp_path):
         cmd.send_command(b'{"command":"clean_segment","segments":[3]}')
         await settle(cmd)
         assert robot.calls == [clean([3, 1, 2, 1, 1])]  # byte 2 of 4.23 = 1: slightly dry
-    drive_rooms(tmp_path, {(4, 4): 2, (4, 23): 0x010000}, body)
+    drive_rooms(tmp_path, {(4, 4): 2, (4, 23): 0x010000, (entities.ABSENT, 28, 1): 0}, body)
 
 
 def test_clean_segment_defaults_and_single_id(tmp_path):

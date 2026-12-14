@@ -353,12 +353,14 @@ def smart(**kv):
     ("mop_pad_humidity", {(28, 1): 16}, "moist", 16),
     ("mop_pad_humidity", {(28, 1): 26}, "moist", 26),
     ("mop_pad_humidity", {(28, 1): 27}, "wet", 27),
-    ("mop_pad_humidity", {(4, 23): 0x030000}, "wet", 3),  # no 28.1: byte 2 of 4.23 (r2257o)
-    ("mop_pad_humidity", {(4, 23): 0x020102}, "moist", 2),
-    ("mop_pad_humidity", {(4, 23): 0x010000}, "slightly_dry", 1),
-    ("mop_pad_humidity", {(4, 23): 0x040000}, None, None),  # byte 2 not a level
-    ("mop_pad_humidity", {(4, 23): 0x100030000}, None, None),  # 4.23 beyond 32 bits
+    ("mop_pad_humidity", {(4, 23): 0x030000, (e.ABSENT, 28, 1): 0}, "wet", 3),  # no 28.1: byte 2 of 4.23 (r2257o)
+    ("mop_pad_humidity", {(4, 23): 0x020102, (e.ABSENT, 28, 1): 0}, "moist", 2),
+    ("mop_pad_humidity", {(4, 23): 0x010000, (e.ABSENT, 28, 1): 0}, "slightly_dry", 1),
+    ("mop_pad_humidity", {(4, 23): 0x040000, (e.ABSENT, 28, 1): 0}, None, None),  # byte 2 not a level
+    ("mop_pad_humidity", {(4, 23): 0x100030000, (e.ABSENT, 28, 1): 0}, None, None),  # 4.23 beyond 32 bits
     ("mop_pad_humidity", {(4, 23): 0x030000, (28, 1): 16}, "moist", 16),  # 28.1 wins
+    ("mop_pad_humidity", {(4, 23): 0x030000}, None, None),  # 28.1 not read yet: it may still come (the V50 has it)
+    ("mop_pad_humidity", {(4, 23): 0x030000, (28, 1): 16, (e.ABSENT, 28, 1): 0}, "moist", 16),  # a cached 28.1 still wins
     ("cleaning_route", {(4, 50): smart(CleanRoute=4)}, "quick", 4),
     ("cleaning_route", {(4, 50): smart(CleanRoute=1)}, "standard", 1),
     ("cleaning_route", {(4, 50): smart(CleanRoute=3), (4, 23): 2}, "standard", 3),  # the mode vacuums

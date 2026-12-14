@@ -161,6 +161,11 @@ class Robot:
             result = await self.call("get_properties", block, timeout, origin)
             if isinstance(result, list):
                 self._cache_items(result, need_code=True)
+                got = {(it.get("siid"), it.get("piid")) for it in result
+                       if isinstance(it, dict) and type(it.get("siid")) is int and type(it.get("piid")) is int}
+                for pair in pairs[i:i + BLOCK]:
+                    if pair not in got:  # left out of the answer: the robot has no such property either
+                        self.cache[(entities.ABSENT, *pair)] = int(self._clock() * 1000)
                 for cb in self._props_cbs:  # PROTOCOL §4.4 step 6, core poll and relay alike
                     try:
                         cb(result)
@@ -174,11 +179,19 @@ class Robot:
     def _cache_items(self, items, need_code):
         now = int(self._clock() * 1000)
         for it in items:
-            if not isinstance(it, dict) or "value" not in it or (need_code and it.get("code") != 0):
-                continue  # PROTOCOL §4.3: code 0 means valid
+            if not isinstance(it, dict):
+                continue
             key = (it.get("siid"), it.get("piid"))
-            if all(type(k) is int for k in key):
-                self.cache[key] = (it["value"], now)
+            if not all(type(k) is int for k in key):
+                continue
+            code = it.get("code")
+            if need_code and type(code) is int and code != 0:
+                self.cache[(entities.ABSENT, *key)] = now  # the robot has no such property (entities.absent)
+                continue
+            if "value" not in it or (need_code and code != 0):
+                continue  # PROTOCOL §4.3: code 0 means valid
+            self.cache[key] = (it["value"], now)
+            self.cache.pop((entities.ABSENT, *key), None)
 
     def _send_ctrl(self, method, params, origin):
         """Guard, then publish one command on /ctrl/<DID>/. Returns its id. No await between check and publish."""

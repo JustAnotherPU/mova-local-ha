@@ -270,7 +270,7 @@ def test_mop_pad_humidity_in_4_23_refused_when_the_read_fails(tmp_path):  # PLAI
         cmd.select("mop_pad_humidity", b"moist")
         await asyncio.sleep(0.05)
         assert robot.calls == []
-    drive(tmp_path, PLAIN, body)
+    drive(tmp_path, {**PLAIN, (entities.ABSENT, 28, 1): 0}, body)
 
 
 @pytest.mark.parametrize("group", [-1, 0x100000000, 10 ** 400])
