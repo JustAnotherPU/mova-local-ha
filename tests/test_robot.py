@@ -285,7 +285,7 @@ def test_core_poll_after_connect_and_dev_start(tls_files, tmp_path):
             assert seen == list(CORE)
             cmd = await ctrl(c)  # EXTRAS §4.5: the extras list, read right after the core
             assert [(p["siid"], p["piid"]) for p in cmd["params"]] == list(EXTRA) == \
-                [(8, 2), (27, 8), (27, 10), (27, 11), (7, 2), (7, 3)]
+                [(8, 2), (27, 8), (27, 10), (27, 11), (7, 2), (7, 3), (7, 10), (7, 15), (7, 16)]
             await reply(c, cmd["id"], items_for(cmd, {k: 1 for k in EXTRA}))
             await asyncio.sleep(0.05)
             assert robot.state()["properties"]["3.1"] == 77
@@ -295,6 +295,30 @@ def test_core_poll_after_connect_and_dev_start(tls_files, tmp_path):
             await c.publish(PAIR, dumps({"id": 9, "data": {"method": "dev_start", "params": {}}}))
             assert (await c.recv()).topic == RESULT
             assert (await ctrl(c))["params"][0]["siid"] == CORE[0][0]  # read again after dev_start
+    run(go())
+
+
+def test_connect_reads_voice_language_block(tls_files, tmp_path):
+    """EXTRAS §4.5: 7.10/7.15/7.16 (listenLanguageType/supportListenLanguage/listenLanguageSwitchStatus)
+    are read at connect so the language select has a state before its first change; PROPERTY-MAP.md rows
+    7.10/7.15/7.16 agree the rows exist in tables.py already — the gap was that 7.10 was not read at connect."""
+    from mova_local.robot import BLOCK, CORE, EXTRA
+
+    async def go():
+        b = Broker(DID)
+        robot = Robot(b, Guard(Store(tmp_path)), CFG_ALL, clock=lambda: NOW, poll_delay=0.3)
+        async with running(tls_files, broker=b) as (_, port):
+            c = await Client.open(port, ROBOT)
+            await c.subscribe(CTRL, RESULT)
+            for _ in range(3):  # CORE in blocks of at most BLOCK
+                cmd = await ctrl(c)
+                assert len(cmd["params"]) <= BLOCK
+                await reply(c, cmd["id"], items_for(cmd, {k: 1 for k in CORE}))
+            cmd = await ctrl(c)  # the extras block, right after CORE
+            assert len(cmd["params"]) <= BLOCK
+            extra_seen = [(p["siid"], p["piid"]) for p in cmd["params"]]
+            assert extra_seen == list(EXTRA)
+            assert {(7, 10), (7, 15), (7, 16)} <= set(extra_seen)
     run(go())
 
 

@@ -519,6 +519,17 @@ def test_voice_language_options_from_7_15(listed, current, options, state):
     assert st.state(c, "voice_assistant_language")[0] == state
 
 
+def test_language_options_come_from_7_15():
+    """PROPERTY-MAP.md 7.10/7.15/7.16: 7.15 is the option list, 7.10 the selected value; the select
+    still falls back to the fixed LANGUAGES list when 7.15 is absent."""
+    c = cache({(7, 15): "EN,DE,FR", (7, 10): "DE"})
+    assert st.options(c, "voice_assistant_language") == ["english", "german", "french"]
+    assert st.state(c, "voice_assistant_language")[0] == "german"
+    c = cache({(7, 10): "DE"})  # 7.15 absent: LANGUAGES fallback still works
+    assert st.options(c, "voice_assistant_language") == list(st.LANGUAGES)
+    assert st.state(c, "voice_assistant_language")[0] == "german"
+
+
 def test_mopping_type_only_without_a_cleaning_route():
     prov = st.Settings()
     c = cache({(4, 50): a50(CleanType=1)})  # r2257o: the integration showed accurate
