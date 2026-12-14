@@ -38,6 +38,18 @@ def pack_file(name):
         return None
 
 
+def _voices_list(raw):
+    """The voices list inside any shape the catalogue may be saved as: the MOVA envelope
+    `{"code":0,"data":{"voices":[...]}}`, a bare `{"voices":[...]}`, or a bare `[...]` list.
+    `[inferred]` for the Dreame shapes: no catalogue dump was captured, only the download URL."""
+    if isinstance(raw, list):
+        return raw
+    if not isinstance(raw, dict):
+        return None
+    data = raw.get("data") if "data" in raw else raw
+    return data.get("voices") if isinstance(data, dict) else None
+
+
 def catalogue():
     """Valid catalogue entries that have a pack file, in catalogue order: [{key, label, md5, size}].
     Never raises: a missing, unreadable or odd catalogue gives no entries (EXTRAS §5.2)."""
@@ -45,8 +57,7 @@ def catalogue():
         raw = json.loads((FOLDER / CATALOG).read_bytes())
     except (OSError, ValueError, RecursionError):
         return []
-    data = raw.get("data") if isinstance(raw, dict) else None
-    voices = data.get("voices") if isinstance(data, dict) else None
+    voices = _voices_list(raw)
     out, seen = [], set()
     for v in voices if isinstance(voices, list) else []:
         key = v.get("id") if isinstance(v, dict) else None
