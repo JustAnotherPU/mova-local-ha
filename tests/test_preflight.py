@@ -435,6 +435,20 @@ def test_robot(stats, ok, outcome):
     assert (r.id, r.ok, r.outcome) == ("robot", ok, outcome)
 
 
+def test_robot_failure_names_dreame_dns_fallbacks():
+    """CONNECTIVITY-HOSTS.md F:45: the r9419h asks 114.114.114.114 and 8.8.8.8 directly when the
+    router is slow, so a local DNS override alone does not keep it local."""
+    r = run(pf.check_robot(_stats(), vendor="dreame"))
+    assert r.outcome == "no_connection"
+    assert "114.114.114.114" in r.message and "8.8.8.8" in r.message
+
+
+def test_robot_failure_mova_has_no_dreame_hint():
+    r = run(pf.check_robot(_stats(), vendor="mova"))
+    assert r.outcome == "no_connection"
+    assert "114.114.114.114" not in r.message and "8.8.8.8" not in r.message
+
+
 def test_robot_watch_sees_late_connect():
     stats = _stats()
 

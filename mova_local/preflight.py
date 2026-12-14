@@ -423,7 +423,7 @@ async def check_certificate(cert_file, key_file, now=None):
 
 # ---------------------------------------------------------------- robot reachable (D2 step 3)
 
-async def check_robot(stats, wait=0.0, poll=1.0, broker_port=19974, vendor_port=0):
+async def check_robot(stats, wait=0.0, poll=1.0, broker_port=19974, vendor_port=0, vendor="mova"):
     """Reads the broker counters now, or watches up to `wait` seconds for the robot's CONNECT."""
     if stats is None:
         return Result("robot", False, "broker_not_running", "the robot broker is not running", {})
@@ -443,9 +443,11 @@ async def check_robot(stats, wait=0.0, poll=1.0, broker_port=19974, vendor_port=
                       "the robot completed TLS but sent no MQTT CONNECT that was accepted", detail)
     hint = f" (this vendor's robots seen so far dial {vendor_port}: check broker_port)" \
         if vendor_port and vendor_port != broker_port else ""
+    dreame_hint = "; the robot also asks 114.114.114.114 and 8.8.8.8 directly: block or redirect its UDP 53 egress" \
+        if vendor == "dreame" else ""
     return Result("robot", False, "no_connection",
                   f"no connection from the robot: check its DNS answers and that a firewall does not block {broker_port}"
-                  + hint, detail)
+                  + hint + dreame_hint, detail)
 
 
 # ---------------------------------------------------------------- HA MQTT
@@ -537,7 +539,7 @@ async def run_all(ctx):
                                       port=ctx.dns_port, timeout=ctx.dns_timeout, overrides=ctx.dns_overrides)))
     jobs += [("certificate", check_certificate(ctx.cert_file, ctx.key_file)),
              ("robot", check_robot(ctx.broker_stats, wait=ctx.robot_wait, broker_port=ctx.broker_port,
-                                   vendor_port=ctx.vendor_port)),
+                                   vendor_port=ctx.vendor_port, vendor=ctx.vendor)),
              ("ha_mqtt", check_ha_mqtt(ctx.mqtt_probe))]
     jobs.append(("entity_ids", check_entity_ids(ctx.entity_owner) if ctx.entity_id_check else skipped_entity_ids()))
     if hub is not None:
