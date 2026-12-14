@@ -10,9 +10,11 @@ MAX_TAG = 1024 * 1024
 MAX_GOP = 2 * 1024 * 1024
 MAX_READERS = 8
 QUEUE_TAGS = 96  # about 3 s at 15 fps plus AAC
-# With up to talk.KILL_AFTER (5 s) before it for the previous puller to stop, this stays under the add-on's 20 s read
-# timeout, after which camera.py gives up instead of pulling again.
-JOIN_TIMEOUT = 12.0
+# Longer than the puller's handshake (xnet client.HANDSHAKE_TIMEOUT, 15 s) plus the wait for its exit code (2 s): a
+# shorter wait ends the puller before it can say that no session opened, and the 504 for it is never sent. Under
+# the add-on's 20 s read timeout, after which camera.py gives up instead of pulling again; a previous puller that
+# takes its talk.KILL_AFTER (5 s) to stop can still push a hung start past it.
+JOIN_TIMEOUT = 17.5
 CLOSED = 502, {"error": "the live video source closed"}, {}
 
 

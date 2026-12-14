@@ -14,7 +14,7 @@ from pathlib import Path
 import flv_tags
 import pytest
 
-from mova_local import mqtt_codec as m
+from mova_local import camera, mqtt_codec as m
 import mova_local.hub as hubpkg
 from mova_local.hub import HubConfig, HubConfigError, decode_secret, load, read_secret, start_embedded, stun
 from mova_local.hub import flv as flvmod
@@ -635,6 +635,28 @@ def test_live_flv_504_when_the_robots_video_service_is_unreachable(tmp_path, hub
         finally:
             await h.hub.stop()
     run(go())
+
+
+def test_live_flv_504_reaches_every_viewer_waiting_for_the_one_puller(tmp_path, hub_files, monkeypatch):
+    """The real puller says "no session" only after its handshake, and ignores SIGTERM until then."""
+    fake_puller(tmp_path, monkeypatch, "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+                                       f"time.sleep(1); sys.exit({xclient.NOT_READY})\n")
+
+    async def go():
+        h = await ready_hub(tmp_path, hub_files)
+        try:
+            first = asyncio.ensure_future(flv_get(h.flv_port, "/live.flv"))
+            await asyncio.sleep(0.5)
+            late = await flv_get(h.flv_port, "/live.flv")
+            assert ((await first)[0], late[0]) == (504, 504) and puller_log(tmp_path)[0] == 1
+        finally:
+            await h.hub.stop()
+    run(go())
+
+
+def test_the_wait_for_the_puller_outlasts_its_handshake():
+    """Or its last viewer gives up first, the puller is stopped, and nobody hears that no session opened."""
+    assert xclient.HANDSHAKE_TIMEOUT + 2 < flv_fanout.JOIN_TIMEOUT < flvmod.FIRST_CHUNK < camera.RT_READ_TIMEOUT
 
 
 def robot_at(hub, port):
