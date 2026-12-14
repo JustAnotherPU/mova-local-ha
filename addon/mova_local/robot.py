@@ -41,6 +41,9 @@ CORE = tuple(PROPERTIES[n] for n in (
 EXTRA = tuple(PROPERTIES[n] for n in (
     "schedule", "second_cleaning_status", "add_cleaning_area_status", "add_cleaning_area_result",
     "voice_packet_id", "voice_change_status",
+    # 7.10/7.15/7.16: the listen-language block, read here so the language select has a state before
+    # its first change (settings.py already builds the select from 7.15 and writes 7.10).
+    "voice_assistant_language", "listen_language", "listen_language_status",
 ))
 # ENTITIES §4.1: every property the `all` entities read that CORE and EXTRA do not. "9.1 to 16.2" is read as the
 # consumables only (all in CORE already); 28.47 (full-battery level) is added because §5.2 uses it.
