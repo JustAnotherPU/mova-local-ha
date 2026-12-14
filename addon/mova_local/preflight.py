@@ -95,6 +95,7 @@ class Context:
     broker_port: int = 19974
     vendor_port: int = 0  # broker port this vendor's robots were seen to dial; 0 = no hint
     entity_id_check: bool = True
+    vendor: str = "mova"  # CONNECTIVITY-HOSTS.md: a Dreame robot leaks DNS to public resolvers on its own
 
 
 # ---------------------------------------------------------------- Python and PSK (C2)
