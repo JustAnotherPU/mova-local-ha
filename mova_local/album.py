@@ -142,6 +142,14 @@ def _gif_ok(data):
     return False
 
 
+def _magic_ok(data, ext):
+    """MAGIC, plus the full block-stream check for a `.gif` (PR4): the pet-GIF branch had never been
+    exercised upstream, so a truncated or otherwise malformed GIF could pass on its magic bytes alone."""
+    if not data.startswith(MAGIC[ext]):
+        return False
+    return _gif_ok(data) if ext == "gif" else True
+
+
 class Unencrypted(AlbumError):
     """The upload came back without the pwd layer: the robot may have taken its empty-pwd branch, which deletes the
     original (fds_hook.sh:280-287, 363). data: the plain file (perhaps the only copy left), or None."""
@@ -611,7 +619,7 @@ class AlbumExport:
         except AlbumError:
             await self._halt(f"{name} did not open with its pwd (no pwd layer?)", arrival, obj=obj, canary=canary)
             raise Unencrypted(name) from None
-        plain = layer.startswith(MAGIC[ext])
+        plain = _magic_ok(layer, ext)
         if canary:
             # an ECB copy of a CBC file is the file plus one full block of padding; anything else may be chance
             if not plain and not (len(raw) - len(layer) == 16 and len(layer) % 16 == 0 and layer):
@@ -627,6 +635,7 @@ class AlbumExport:
             return layer
         try:
             key = await self._file_key()
+            bad_gif = False  # magic matched at least once but the GIF block stream did not (truncated/odd)
             for d in (layer, raw):
                 try:
                     plain = await asyncio.to_thread(cbc_decrypt, d, key, self._iv)
@@ -634,13 +643,17 @@ class AlbumExport:
                     raise
                 except AlbumError:
                     continue
+                if ext == "gif" and plain.startswith(MAGIC[ext]) and not _gif_ok(plain):
+                    bad_gif = True
+                    continue
                 if plain.startswith(MAGIC[ext]):
                     if d is raw:  # the ECB step passed by chance (about 1 in 256): no pwd layer after all
                         await self._halt(f"{name} arrived without the pwd encryption", arrival, plain, e, obj)
                         raise Unencrypted(name)
                     await asyncio.to_thread(self._done_with, arrival, obj)
                     return plain
-            raise AlbumError("not a JPEG or GIF after decryption")
+            raise AlbumError(f"bad_gif: {name} is a truncated or malformed GIF" if bad_gif
+                              else "not a JPEG or GIF after decryption")
         except Unencrypted:
             raise
         except Exception:
