@@ -253,6 +253,22 @@ def test_mop_pad_humidity_refused_when_the_fresh_4_23_moves_the_write_to_28_1(tm
     drive(tmp_path, NO_28_1, body)
 
 
+# What an L10 Ultra (dreame.vacuum.r2257o, fw 4.3.9, no 28.1) reported for 4.23 before and after each humidity write
+@pytest.mark.parametrize("before, option, after", [
+    (0x030003, "moist", 0x020003),  # mopping after sweeping
+    (0x020003, "wet", 0x030003),
+    (0x030000, "moist", 0x020000),  # sweeping and mopping
+    (0x020000, "slightly_dry", 0x010000),
+    (0x010000, "wet", 0x030000),
+])
+def test_l10_ultra_humidity_writes(tmp_path, before, option, after):
+    async def body(robot, cmd):
+        cmd.select("mop_pad_humidity", option.encode())
+        await settle(cmd, 0.15)
+        assert robot.reads[0] == [(4, 23)] and robot.calls == [prop(4, 23, after)]
+    drive(tmp_path, {**NO_28_1, (4, 23): before}, body)
+
+
 def test_mop_pad_humidity_goes_to_28_1_while_28_1_is_not_read_yet(tmp_path):
     """Before the read that brings 28.1 (it comes after the core poll), a robot that has it must not get 4.23."""
     async def body(robot, cmd):

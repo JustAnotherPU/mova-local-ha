@@ -282,6 +282,26 @@ def test_select_config_state_and_write(tls_files, tmp_path):
     run(go())
 
 
+def test_l10_ultra_without_28_1_shows_the_humidity_of_4_23(tls_files, tmp_path):
+    """The reply an L10 Ultra (dreame.vacuum.r2257o, fw 4.3.9) gave to a read of 28.1, 4.23 and 28.46: error items
+    without a piid for 28.1 and 28.46, and 4.23 = 0x030003 while its humidity select showed wet."""
+    from test_cloud_api import ctrl, reply
+
+    async def go():
+        async with ha_ctx(tls_files, tmp_path, **SHADOW) as (ha, (app, c, aport, bport)):
+            await ha.until(lambda: f"select.{P}_shadow_mop_pad_humidity" in by_entity(ha))
+            task = asyncio.create_task(app.robot.get_properties([(28, 1), (4, 23), (28, 46)]))
+            cmd = await ctrl(c)
+            await reply(c, cmd["id"], [{"siid": 28, "did": DID, "code": -1},
+                                       {"siid": 4, "did": DID, "piid": 23, "value": 196611, "code": 0},
+                                       {"siid": 28, "did": DID, "code": -1}])
+            await task
+            await ha.until(lambda: ha.retained.get(f"{BASE}/select/mop_pad_humidity/state") == b"wet")
+            assert json.loads(ha.retained[f"{BASE}/select/mop_pad_humidity/attributes"]) == {"value": 3}
+            assert json.loads(ha.retained[f"{BASE}/vacuum/attributes"])["mop_pad_humidity"] == "Wet"
+    run(go())
+
+
 # slice 5: send_command through the broker
 
 def test_send_command_through_the_broker(tls_files, tmp_path):

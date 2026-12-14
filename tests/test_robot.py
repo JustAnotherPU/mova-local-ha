@@ -414,3 +414,20 @@ def test_a_property_the_robot_lacks_is_marked_absent_until_a_value_comes(tls_fil
         await task
         assert robot.cache[(28, 1)][0] == 16 and not entities.absent(robot.cache, (28, 1))
     with_robot(tls_files, tmp_path, body)
+
+
+def test_l10_ultra_error_items_without_a_piid_mark_28_1_absent(tls_files, tmp_path):
+    """The reply an L10 Ultra (dreame.vacuum.r2257o, fw 4.3.9) gave to this read, items and keys in its order: the
+    error items carry no piid, so only "left out of the answer" marks 28.1 and 28.46."""
+    async def body(b, robot, c):
+        task = asyncio.create_task(robot.get_properties([(28, 1), (4, 23), (28, 46)], timeout=2))
+        cmd = await ctrl(c)
+        assert [(p["siid"], p["piid"]) for p in cmd["params"]] == [(28, 1), (4, 23), (28, 46)]
+        await reply(c, cmd["id"], [{"siid": 28, "did": DID, "code": -1},
+                                   {"siid": 4, "did": DID, "piid": 23, "value": 196611, "code": 0},
+                                   {"siid": 28, "did": DID, "code": -1}])
+        await task
+        assert entities.absent(robot.cache, (28, 1)) and entities.absent(robot.cache, (28, 46))
+        assert robot.cache[(4, 23)][0] == 196611 and not entities.absent(robot.cache, (4, 23))
+        assert (28, 1) not in robot.cache and (28, 46) not in robot.cache
+    with_robot(tls_files, tmp_path, body)
