@@ -43,7 +43,8 @@ PAUSE = 1.0  # s between two fresh requests, so a pass stays far below the globa
 BACKOFF = 6 * 3600.0  # s without a fresh request after one that brought no photo (unless it arrives late)
 EVENTS_MAX = CAP  # pending HA events kept while HA's broker is away
 MEDIA = "/media"  # the add-on's media:rw map
-DONE = ("charging", "charging_completed", "drying", "dust_bag_drying")  # ent.state keys of a robot back on the dock
+# ent.state keys of a robot back on the dock; waiting_for_task (29): docked, waiting for a task or the next charging slot
+DONE = ("charging", "charging_completed", "drying", "dust_bag_drying", "waiting_for_task")
 
 
 # (siid, piid) the trigger reads: these must be in the cache and fresh; the others only fresh when present

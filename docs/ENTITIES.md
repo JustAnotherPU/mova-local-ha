@@ -318,7 +318,7 @@ Built in (discovery.py), not through the provider seam: the seam has no `image` 
 
 Album export (`album.py`, option `album_export`, RULES R22): the same two entities. Each album file fires `event_type` `album` with `module`, `size`, `robot_timestamp`, `robot_path`, `exported_at`, `file`; a `.jpg` also becomes the "Last photo" image (a `.gif` does not: the image entity is `image/jpeg`).
 
-Trigger (`photo_export.finished_on_dock`): `state` (§5.2) is `charging`, `charging_completed` or `drying`, `on_dock`, no `task_open`, not `washing` or `washing_paused`, and the robot online, held for 60 s. 2.1, 3.2 and 4.7 must be cached, and they and 2.2, 4.1, 4.17, 4.25 (when cached) updated after the last robot connect (`robot.connected_at`): a cache from before a reconnect never counts; a pass runs once after start and again after any other state was seen.
+Trigger (`photo_export.finished_on_dock`): `state` (§5.2) is `charging`, `charging_completed`, `drying`, `dust_bag_drying` or `waiting_for_task` (docked, waiting for a task or the next charging slot), `on_dock`, no `task_open`, not `washing` or `washing_paused`, and the robot online, held for 60 s. 2.1, 3.2 and 4.7 must be cached, and they and 2.2, 4.1, 4.17, 4.25 (when cached) updated after the last robot connect (`robot.connected_at`): a cache from before a reconnect never counts; a pass runs once after start and again after any other state was seen.
 
 ## 6. The map
 

@@ -219,6 +219,9 @@ def test_room_from_the_saved_map_with_float_positions(tmp_path, monkeypatch):
     ({(2, 1): (8, 0), (3, 2): (2, 0), (4, 7): (0, 0), (4, 25): (2, 0)}, True),  # drying after the wash
     ({(2, 1): (35, 0), (3, 2): (3, 0), (4, 7): (0, 0)}, True),  # dust bag drying, charge complete (live 08/12: 3 h after a clean)
     ({(2, 1): (35, 0), (3, 2): (1, 0), (4, 7): (1, 0)}, False),  # dust bag drying in the middle of a task
+    ({(2, 1): (29, 0), (3, 2): (1, 0)}, True),  # waiting for a task or the next charging slot, on the dock
+    ({(2, 1): (29, 0), (3, 2): (2, 0)}, False),  # waiting for a task, off the dock
+    ({(2, 1): (29, 0), (3, 2): (1, 0), (4, 7): (1, 0)}, False),  # waiting on the dock in the middle of a task
     ({(2, 1): (6, 0), (3, 2): (1, 0), (4, 7): (1, 0)}, False),  # charging in the middle of a task
     ({(2, 1): (9, 0), (3, 2): (1, 0), (4, 25): (1, 0)}, False),  # washing
     ({(2, 1): (1, 0)}, False),  # sweeping
