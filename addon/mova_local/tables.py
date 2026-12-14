@@ -110,6 +110,8 @@ PROPERTIES = {
     "empty_stamp": (7, 6),
     "current_city": (7, 7),
     "voice_test": (7, 9),
+    # 7.10 is one value under two names: the write key `voice_assistant_language` (settings.py writes it)
+    # and the compat name `listen_language_type` Tasshack uses for the same siid.piid. Not two properties.
     "voice_assistant_language": (7, 10),
     "listen_language_type": (7, 10),
     "baidu_log": (7, 11),
