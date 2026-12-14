@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import stat
+import struct
 import subprocess
 from collections import deque
 from types import SimpleNamespace
@@ -22,7 +23,16 @@ TEST_IV = "0123456789abcdef"  # made up: the real one is the user's option album
 IV_HEX = TEST_IV.encode().hex()  # how album_iv is written: the hex of the 16 bytes
 FILE_KEY = "Q7xk2Lm9Pw4Rt6Zs"  # built here, never a robot's key (R6)
 JPEG = b"\xff\xd8\xff\xe0" + b"jpeg body " * 50
-GIF = b"GIF89a" + b"gif body " * 40
+
+
+def gif_1x1():
+    """A syntactically complete 1x1 GIF, built at test time (no binary blob committed): header, logical
+    screen descriptor, a 2-colour global colour table, one image block, trailer."""
+    return (b"GIF89a" + struct.pack("<HHBBB", 1, 1, 0x80, 0, 0) + b"\x00\x00\x00\xff\xff\xff"
+            + b"\x2c" + struct.pack("<HHHHB", 0, 0, 1, 1, 0) + b"\x02\x01\x4c\x00" + b"\x3b")
+
+
+GIF = gif_1x1()
 DOCKED = {(2, 1): (13, 0), (3, 2): (1, 0), (4, 7): (0, 0)}
 T0 = 1_765_100_000.0
 FW = "4.3.9_test"
@@ -698,3 +708,53 @@ def test_no_photo_canary_once_proven(tmp_path):
     ex, robot, ctx, store = make(tmp_path, dict(ALBUM))
     ex.photo_taken(TAKEN)
     assert store.photo_canary() is None and ex._next <= ex._mono() + 60
+
+
+# ---- PR4: the pet-GIF block-stream check ----
+
+def test_pet_gif_exports_once(tmp_path):
+    """A synthetic 1x1 GIF, encrypted at rest with the test key/IV like CRUISE, through the same
+    `_file` CBC path. One file under album/<day>/, module `pet`, no duplicate on a second pass."""
+    name = "pet_2.gif"
+    files_ = {"/data/fileManage/conf.json": conf(name),
+              "/data/fileManage/" + name: robot_cbc(GIF, FILE_KEY)}  # at rest, like CRUISE
+    ex, robot, ctx, store = make(tmp_path, files_)
+    assert check(ex, ctx) == 1 and ex.error is None
+    media = tmp_path / "media"
+    day = album.datetime.fromtimestamp(1765101000).strftime("%Y-%m-%d")
+    assert files(media) == sorted([f"album/{day}/{name}", f"album/{day}/pet_2.json"])
+    assert (media / f"album/{day}" / name).read_bytes() == GIF
+    side = json.loads((media / f"album/{day}/pet_2.json").read_text())
+    assert side["module"] == "pet"
+    robot.calls.clear()
+    assert check(ex, ctx) == 0 and [m for m, _ in robot.calls] == ["get_file_memory"]  # not re-fetched
+
+
+def test_truncated_gif_refused(tmp_path):
+    """Header and image data intact, no trailer: _gif_ok fails, the entry is a bad_gif failure, nothing
+    is written, and the entry stays eligible for the next pass (not parked, no file on disk)."""
+    truncated = GIF[:-1]  # drop the 0x3B trailer
+    name = "pet_bad.gif"
+    files_ = {"/data/fileManage/conf.json": conf(name),
+              "/data/fileManage/" + name: robot_cbc(truncated, FILE_KEY)}
+    ex, robot, ctx, store = make(tmp_path, files_)
+    assert check(ex, ctx) == 0
+    assert ex.error is not None and ex.error.startswith(name) and "bad_gif" in ex.error
+    assert ex.fails == {name: 1}
+    assert files(tmp_path / "media") == []
+    robot.calls.clear()
+    ex.guard._wall = lambda: T0 + 601
+    assert check(ex, ctx, force=True) == 0 and ex.fails == {name: 2}  # still eligible: tried again, not parked
+
+
+def test_jpeg_path_unchanged(tmp_path):
+    """Only .gif gets the block-stream check (PR4): a magic-only JPEG with no real JPEG structure still
+    exports byte-for-byte, exactly as before this PR."""
+    garbage_jpeg = b"\xff\xd8\xff\xe0" + bytes(range(64))  # magic only, deliberately not a real JPEG
+    name = "odd.jpg"
+    files_ = {"/data/fileManage/conf.json": conf(name),
+              "/data/fileManage/" + name: robot_cbc(garbage_jpeg, FILE_KEY)}
+    ex, robot, ctx, store = make(tmp_path, files_)
+    assert check(ex, ctx) == 1 and ex.error is None
+    day = album.datetime.fromtimestamp(1765101000).strftime("%Y-%m-%d")
+    assert (tmp_path / "media" / f"album/{day}/{name}").read_bytes() == garbage_jpeg
