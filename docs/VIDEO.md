@@ -149,12 +149,13 @@ Our client, `python -m mova_local.hub.xnet` [observed; runs against the robot si
 
 - FLV server (ours) [observed]:
   - `GET /live.flv`:
-    - return 503 if no `_sys_xp2p_info` is stored yet;
-    - otherwise start the puller (our client) and wait for the first chunk: 502 if none, 504 if the puller could not open a session at all (exit 75). The add-on retries both within its start budget and names the 504 in its answer;
+    - return 503 if no `_sys_xp2p_info` is stored yet, or to a ninth viewer;
+    - otherwise join the running puller (our client), or start it, and wait for a keyframe. 504 if the puller could not open a session at all (exit 75): every viewer waiting for that puller gets it, and the add-on names it in its answer. 502 if the puller gives nothing, or no keyframe within 12 s; that 502 is sent before the puller has stopped;
     - why 504 happens [observed 13/12, MOVA V50, UniFi and add-on logs]: the robot reconnects its Wi-Fi about 10 to 90 s after it loses its broker, so after every add-on restart, sometimes several times and across access points. Its video service then answers at no address until it connects to the hub again and reports a new `_sys_xp2p_info` ("SDK client connected", "xp2p info updated" in the log), one to four minutes later. Pulls in between fail their handshake. A robot moved off its dock or cleaning roams too. After a reconnect it also looks up connectivity-check names (`yandex.com`, `www.bing.com`, `www.x.com`, `www.google.com`) and pings `8.8.8.8`; whether blocked internet makes the reconnects longer is not known;
-    - then wait up to 4 s from it for an FLV video tag: 502 if none. The robot sometimes streams its microphone only, and Home Assistant then refuses the stream ("Stream has no video") [observed 12/12];
-    - then `200 video/x-flv`, `Cache-Control: no-cache`, streamed until either side closes. A client that leaves is noticed at once, not at the next write: after a monitor end the robot sends nothing more, and the puller would otherwise hold the robot's one connection until its 15 s stall, the robot acknowledging it about 100 times a second, so that a viewer opening then got no video [observed 12/12];
-    - terminate the puller, kill it after 5 s.
+    - 502 too when no FLV video tag comes within 4 s of the first bytes. The robot sometimes streams its microphone only, and Home Assistant then refuses the stream ("Stream has no video") [observed 12/12];
+    - then `200 video/x-flv`, `Cache-Control: no-cache`, streamed until either side closes. A client that leaves is noticed at once, not at the next write: after a monitor end the robot sends nothing more, and the puller would otherwise hold the robot's one connection until its 15 s stall, the robot acknowledging it about 100 times a second, so that a viewer opening then got no video [observed 12/12]. A viewer starts with the FLV header, the codec configuration and the tags since the last keyframe; one that falls 96 tags behind is dropped;
+    - when the last viewer leaves, terminate the puller, kill it after 5 s. A viewer who comes meanwhile waits for a new one.
+  - One puller for all viewers, because the robot sends to one pull at a time: with two at once the other ends with `reason=stalled` [observed on the V50 and the r9419h]. HA opens several by itself (HLS and go2rtc side by side).
   - `GET /status`: `{"xp2p_info": bool, "age_s": <seconds since last report or null>}`.
   - A source-IP allowlist is hard-coded today. Make it configurable.
 - Supervisor (ours, plus a systemd unit with an encrypted PSK credential): starts all four processes and exits non-zero if any one exits, so the service manager restarts the set [observed].
