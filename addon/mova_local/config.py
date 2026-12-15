@@ -13,7 +13,7 @@ _HOST_PORT = re.compile(r"[A-Za-z0-9.-]+:([0-9]{1,5})")  # hub_passthrough: host
 # The vendor cloud the robot and the integration were paired with (PROTOCOL §1): (API domain, robot shard, discovery
 # manufacturer, broker port seen so far). API host <region>.<domain>, robot broker <shard>.mt.<region>.<domain>. The
 # built-in DNS log (seen()) shows the name a robot really asks for. The port is only a preflight hint: broker_port
-# decides (Dreame 19973: r2489k, r9538a, r9419h, r2338a, r2449a, user reports in issues #2, #6, #10).
+# decides (Dreame 19973: r2489k, r9538a, r9434j, r9419h, r2338a, r2449a, user reports in issues #2, #6, #10).
 VENDORS = {"mova": ("iot.mova-tech.com", "20000", "MOVA", 19974),
            "dreame": ("iot.dreame.tech", "10000", "Dreame", 19973)}
 

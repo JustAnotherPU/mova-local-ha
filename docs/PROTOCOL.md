@@ -28,7 +28,7 @@ Local DNS overrides (exact names, no wildcards needed). Only rewrite the names o
 |---|---|---|---|---|
 | `<SHARD>.mt.<REGION>.iot.mova-tech.com` (seen: shard `20000`) | `<HA_IP>` | robot MQTT | 19974 (TLS) | [unverified] |
 | `<REGION>.iot.mova-tech.com` | `<HA_IP>` | HA integration HTTP API (account type MOVA) | 13267 (TLS) | [observed] |
-| `<SHARD>.mt.<REGION>.iot.dreame.tech` (seen: shard `10000`) | `<HA_IP>` | robot MQTT, Dreame | 19973 (TLS) | [observed] on `dreame.vacuum.r9419h` |
+| `<SHARD>.mt.<REGION>.iot.dreame.tech` (seen: shard `10000`) | `<HA_IP>` | robot MQTT, Dreame | 19973 (TLS) | [observed] on `dreame.vacuum.r9419h`, `dreame.vacuum.r9434j` |
 | `<REGION>.iot.dreame.tech` | `<HA_IP>` | HA integration HTTP API (account type Dreame) | 13267 (TLS) | [observed] |
 | Tencent names (only for real-time video) | `<HUB_IP>` | robot's Tencent SDK | 8883, UDP 20002, 443 | see VIDEO.md §4 |
 
