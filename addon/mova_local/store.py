@@ -404,16 +404,47 @@ class Store:
             log.error("upload %s not quarantined (%s); left in place", Path(path).name, type(e).__name__)
             return None
         log.warning("upload kept in /data/%s/%s", QUARANTINE, target.name)
+        self._trim_quarantine(target)
+        return target
+
+    def quarantine_bytes(self, name, data):
+        """Keep a decoded copy in /data/album_quarantine/ (0700) for inspection, e.g. a malformed GIF; same
+        cap as quarantine(). Returns the new path, or None (nothing written)."""
+        folder = self.root / QUARANTINE
+        try:
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+            os.chmod(folder, 0o700)
+            target = folder / f"{time.time_ns()}_{name}"
+            fd, tmp = tempfile.mkstemp(dir=folder, prefix=f".{target.name}.")
+            try:
+                with os.fdopen(fd, "wb") as f:
+                    f.write(data)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp, target)
+            except BaseException:
+                Path(tmp).unlink(missing_ok=True)
+                raise
+            _fsync_dir(folder)
+        except OSError as e:
+            log.error("copy %s not quarantined (%s)", name, type(e).__name__)
+            return None
+        log.warning("copy kept in /data/%s/%s", QUARANTINE, target.name)
+        self._trim_quarantine(target)
+        return target
+
+    def _trim_quarantine(self, target):
+        folder = self.root / QUARANTINE
         try:
             files = sorted((p for p in folder.iterdir() if p.is_file()), key=lambda p: p.name)
             sizes = {p: p.stat().st_size for p in files}
-            while files[0] != target and (len(files) > QUARANTINE_FILES or sum(sizes.values()) > QUARANTINE_BYTES):
+            while files and files[0] != target and (len(files) > QUARANTINE_FILES
+                                                     or sum(sizes.values()) > QUARANTINE_BYTES):
                 old = files.pop(0)
                 old.unlink(missing_ok=True)
                 sizes.pop(old)
         except OSError:
             pass
-        return target
 
     def ledger_has(self, path) -> bool:
         """True when the path was ever requested (R3), with or without its leading slash. Read only."""

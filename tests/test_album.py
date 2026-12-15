@@ -29,7 +29,28 @@ def gif_1x1():
     """A syntactically complete 1x1 GIF, built at test time (no binary blob committed): header, logical
     screen descriptor, a 2-colour global colour table, one image block, trailer."""
     return (b"GIF89a" + struct.pack("<HHBBB", 1, 1, 0x80, 0, 0) + b"\x00\x00\x00\xff\xff\xff"
-            + b"\x2c" + struct.pack("<HHHHB", 0, 0, 1, 1, 0) + b"\x02\x01\x4c\x00" + b"\x3b")
+            + gif_frame() + b"\x3b")
+
+
+def gif_frame(left=0, top=0, local_packed=None):
+    """One 1x1 image block; local_packed is a local colour table flag+size byte, or None for none."""
+    packed = 0 if local_packed is None else local_packed
+    out = b"\x2c" + struct.pack("<HHHHB", left, top, 1, 1, packed)
+    if local_packed is not None:
+        out += b"\x00\x00\x00\xff\xff\xff"  # 2-colour local colour table
+    return out + b"\x02\x01\x4c\x00"  # LZW min code size + one sub-block + terminator
+
+
+def gif_animated(local_tables=False):
+    """A 2-frame GIF89a with the block types real pet GIFs use: a NETSCAPE2.0 application extension, a
+    comment extension, a Graphic Control Extension before each frame, and optionally a local colour table per
+    frame. Built at test time (no binary blob committed)."""
+    gce = b"\x21\xf9\x04\x00\x0a\x00\x00\x00"  # delay 10 (1/100 s), no transparency
+    netscape = b"\x21\xff\x0bNETSCAPE2.0\x03\x01\x00\x00\x00"
+    comment = b"\x21\xfe\x05hello\x03bye\x00"  # two sub-blocks
+    frames = b"".join(gce + gif_frame(i, local_packed=0x80 if local_tables else None) for i in range(2))
+    return (b"GIF89a" + struct.pack("<HHBBB", 2, 1, 0x80, 0, 0) + b"\x00\x00\x00\xff\xff\xff"
+            + netscape + comment + frames + b"\x3b")
 
 
 GIF = gif_1x1()
@@ -710,7 +731,26 @@ def test_no_photo_canary_once_proven(tmp_path):
     assert store.photo_canary() is None and ex._next <= ex._mono() + 60
 
 
-# ---- PR4: the pet-GIF block-stream check ----
+# ---- pet GIFs: the block-stream check ----
+
+@pytest.mark.parametrize("gif", [gif_1x1(), gif_animated(), gif_animated(local_tables=True)])
+def test_gif_ok_accepts_complete_streams(gif):
+    assert album._gif_ok(gif) and album._gif_problem(gif) is None
+
+
+def test_gif_ok_rejects_bad_streams():
+    animated = gif_animated()
+    no_trailer = album._gif_problem(animated[:-1])
+    assert not album._gif_ok(animated[:-1]) and no_trailer is not None and "tag 0x2c" in no_trailer
+    assert not album._gif_ok(animated[:20])  # inside the NETSCAPE extension
+    assert not album._gif_ok(animated.replace(b"\x3b", b"\x3bX"))  # non-NUL data after the trailer
+    assert album._gif_ok(animated + b"\x00\x00")  # NUL padding after the trailer is allowed
+    unknown = gif_1x1()[:-1] + b"\x99\x3b"
+    problem = album._gif_problem(unknown)
+    assert not album._gif_ok(unknown) and problem is not None and "unexpected tag 0x99" in problem
+    assert not album._gif_ok(gif_1x1() + b"\x3b")  # data after the trailer
+    assert not album._gif_ok(b"GIF89a" + struct.pack("<HHBBB", 1, 1, 0, 0, 0) + b"\x3b")  # no image block
+
 
 def test_pet_gif_exports_once(tmp_path):
     """A synthetic 1x1 GIF, encrypted at rest with the test key/IV like CRUISE, through the same
@@ -730,9 +770,26 @@ def test_pet_gif_exports_once(tmp_path):
     assert check(ex, ctx) == 0 and [m for m, _ in robot.calls] == ["get_file_memory"]  # not re-fetched
 
 
+@pytest.mark.parametrize("gif", [gif_animated(), gif_animated(local_tables=True)])
+def test_animated_pet_gif_exports_once(tmp_path, gif):
+    """A 2-frame fixture with the extensions real pet GIFs carry (NETSCAPE2.0, a comment, a GCE per frame)
+    and, optionally, a local colour table exports through the CBC path byte-for-byte."""
+    name = "pet_anim.gif"
+    files_ = {"/data/fileManage/conf.json": conf(name),
+              "/data/fileManage/" + name: robot_cbc(gif, FILE_KEY)}
+    ex, robot, ctx, store = make(tmp_path, files_)
+    assert check(ex, ctx) == 1 and ex.error is None
+    media = tmp_path / "media"
+    day = album.datetime.fromtimestamp(1765101000).strftime("%Y-%m-%d")
+    assert files(media) == sorted([f"album/{day}/{name}", f"album/{day}/pet_anim.json"])
+    assert (media / f"album/{day}" / name).read_bytes() == gif
+    assert quarantined(store) == []
+
+
 def test_truncated_gif_refused(tmp_path):
-    """Header and image data intact, no trailer: _gif_ok fails, the entry is a bad_gif failure, nothing
-    is written, and the entry stays eligible for the next pass (not parked, no file on disk)."""
+    """Header and image data intact, no trailer: the block-stream check fails, the entry is a bad_gif failure,
+    nothing is written, the decrypted bytes are kept in quarantine for inspection, and the entry stays eligible
+    for the next pass (not parked yet, no file on disk)."""
     truncated = GIF[:-1]  # drop the 0x3B trailer
     name = "pet_bad.gif"
     files_ = {"/data/fileManage/conf.json": conf(name),
@@ -742,14 +799,36 @@ def test_truncated_gif_refused(tmp_path):
     assert ex.error is not None and ex.error.startswith(name) and "bad_gif" in ex.error
     assert ex.fails == {name: 1}
     assert files(tmp_path / "media") == []
+    kept = quarantined(store)
+    assert [q.read_bytes() for q in kept if q.name.endswith("_bad_" + name)] == [truncated]
+    assert store.quarantined_upload("/data/fileManage/" + name) is not None  # one retry kept
     robot.calls.clear()
     ex.guard._wall = lambda: T0 + 601
-    assert check(ex, ctx, force=True) == 0 and ex.fails == {name: 2}  # still eligible: tried again, not parked
+    assert check(ex, ctx, force=True) == 0 and ex.fails == {name: 2}  # still eligible: tried again, not parked yet
+
+
+def test_plain_truncated_gif_is_bad_gif(tmp_path):
+    """A plain (not encrypted at rest) truncated GIF: the magic matches, so the old path fell through to the
+    CBC decrypt and reported a misleading album_iv/decrypt error. It is a bad_gif failure, nothing is exported,
+    the decrypted bytes are kept in quarantine for inspection, and the upload is kept for one retry."""
+    truncated = GIF[:-1]
+    name = "pet_plain_bad.gif"
+    files_ = {"/data/fileManage/conf.json": conf(name),
+              "/data/fileManage/" + name: truncated}  # plain after the pwd layer
+    ex, robot, ctx, store = make(tmp_path, files_)
+    assert check(ex, ctx) == 0
+    assert ex.error is not None and ex.error.startswith(name) and "bad_gif" in ex.error
+    assert ex.fails == {name: 1}
+    assert files(tmp_path / "media") == []
+    kept = quarantined(store)
+    assert [q.read_bytes() for q in kept if q.name.endswith("_bad_" + name)] == [truncated]
+    assert store.quarantined_upload("/data/fileManage/" + name) is not None  # one retry kept
+    assert uploads(store) == [] and not store.album_halted()  # fail-closed, not the canary halt
 
 
 def test_jpeg_path_unchanged(tmp_path):
-    """Only .gif gets the block-stream check (PR4): a magic-only JPEG with no real JPEG structure still
-    exports byte-for-byte, exactly as before this PR."""
+    """Only .gif gets the block-stream check: a magic-only JPEG with no real JPEG structure still
+    exports byte-for-byte, exactly as before."""
     garbage_jpeg = b"\xff\xd8\xff\xe0" + bytes(range(64))  # magic only, deliberately not a real JPEG
     name = "odd.jpg"
     files_ = {"/data/fileManage/conf.json": conf(name),
