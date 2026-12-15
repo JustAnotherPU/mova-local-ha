@@ -79,7 +79,7 @@ The add-on uses the host's network. These ports must be free on the host: 19974 
 
 Put the pack files (`<ID>.pack`) and the vendor's sound-package list as `catalog.json` in `/share/mova-voices/`. The add-on mounts `/share` read-only. The "Voice pack" select appears when the catalogue lists at least one pack whose file is there, and installs only while the robot is docked. The robot downloads the pack from the upload port, so `device_ip` must be set.
 
-Dreame operators fetch `catalog.json` from their region's FDS host (e.g. `awsde0.fds.api.xiaomi.com` in the EU) instead of the MOVA vendor list; MOVA operators keep using the vendor's own list.
+Dreame operators fetch `catalog.json` from their region's FDS host (`awsde0.fds.api.xiaomi.com` for the EU phone `[observed]`; other regions `[inferred]`) instead of the MOVA vendor list; MOVA operators keep using the vendor's own list.
 
 ## Speaking through the robot (optional)
 

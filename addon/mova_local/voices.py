@@ -64,7 +64,7 @@ def catalogue():
         if not (isinstance(key, str) and _KEY.fullmatch(key)):
             log.info("voice catalogue: an entry without a valid id skipped")
             continue
-        md5, size = v.get("md5sum", v.get("md5")), v.get("size")  # `md5` [inferred]: a Dreame alias for md5sum
+        md5, size = (v.get("md5sum") or v.get("md5")), v.get("size")  # `md5` [inferred]: a Dreame alias for md5sum
         if not (isinstance(md5, str) and _MD5.fullmatch(md5) and type(size) is int and size > 0) \
                 or key.upper() in seen:  # keys compare upper-case, so a second spelling is a duplicate
             log.info("voice catalogue: entry %s skipped", key)

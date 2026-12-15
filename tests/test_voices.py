@@ -83,6 +83,7 @@ def test_missing_or_odd_catalogue_gives_no_options(voice_folder, raw):
     '{"voices":[{"id":"TEST1","name":{"default":"Test voice"},"md5sum":"%s","size":20}]}' % MD5,
     '[{"id":"TEST1","name":{"default":"Test voice"},"md5sum":"%s","size":20}]' % MD5,
     '[{"id":"TEST1","name":"Test voice","md5":"%s","size":20}]' % MD5,  # [inferred] Dreame fields: string
+    '[{"id":"TEST1","name":"Test voice","md5sum":null,"md5":"%s","size":20}]' % MD5,  # md5sum null -> md5
 ])                                                                      # name, md5 alias for md5sum
 def test_catalogue_shapes(voice_folder, raw):
     """The MOVA envelope, a bare {"voices":[...]}, and a bare [...] list all resolve to the same entry."""
