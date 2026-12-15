@@ -509,6 +509,7 @@ def test_intelligent_stain_cleaning_needs_obstacle_bit():
     ("IT,HE,DE", "KO", ["italian", "hebrew", "german", "korean"], "korean"),  # 7.10 not in the list stays shown
     ("EN,XY", "EN", ["english", "xy"], "english"),  # a code without a name shows lower case
     ("EN, de,,FR;", "EN", ["english"], "english"),  # odd items dropped
+    ("EN,DE,FR", "DE", ["english", "german", "french"], "german"),  # the list drives options, 7.10 the state
     ("", "", list(st.LANGUAGES), "default"),  # nothing usable: today's fixed list
     (None, "FR", list(st.LANGUAGES), "french"),
 ])
@@ -517,17 +518,6 @@ def test_voice_language_options_from_7_15(listed, current, options, state):
     c = cache(props)
     assert st.options(c, "voice_assistant_language") == options
     assert st.state(c, "voice_assistant_language")[0] == state
-
-
-def test_language_options_come_from_7_15():
-    """PROPERTY-MAP.md 7.10/7.15/7.16: 7.15 is the option list, 7.10 the selected value; the select
-    still falls back to the fixed LANGUAGES list when 7.15 is absent."""
-    c = cache({(7, 15): "EN,DE,FR", (7, 10): "DE"})
-    assert st.options(c, "voice_assistant_language") == ["english", "german", "french"]
-    assert st.state(c, "voice_assistant_language")[0] == "german"
-    c = cache({(7, 10): "DE"})  # 7.15 absent: LANGUAGES fallback still works
-    assert st.options(c, "voice_assistant_language") == list(st.LANGUAGES)
-    assert st.state(c, "voice_assistant_language")[0] == "german"
 
 
 def test_mopping_type_only_without_a_cleaning_route():

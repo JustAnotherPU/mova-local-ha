@@ -41,9 +41,9 @@ CORE = tuple(PROPERTIES[n] for n in (
 EXTRA = tuple(PROPERTIES[n] for n in (
     "schedule", "second_cleaning_status", "add_cleaning_area_status", "add_cleaning_area_result",
     "voice_packet_id", "voice_change_status",
-    # 7.10/7.15/7.16: the listen-language block, read here so the language select has a state before
-    # its first change (settings.py already builds the select from 7.15 and writes 7.10).
-    "voice_assistant_language", "listen_language", "listen_language_status",
+    # 7.10/7.15: listen-language value and option list; read here so `extras` has them at connect too
+    # (the settings select is only published with `all`; the compat path serves iotstatus/props).
+    "voice_assistant_language", "listen_language",
 ))
 # ENTITIES §4.1: every property the `all` entities read that CORE and EXTRA do not. "9.1 to 16.2" is read as the
 # consumables only (all in CORE already); 28.47 (full-battery level) is added because §5.2 uses it.
@@ -115,9 +115,13 @@ class Robot:
         broker.on_robot_publish(self._on_publish)
         broker.on_robot_state(self._on_state)
 
-    def entity_pairs(self):
-        """ENTITY plus every provider poll pair not read already, in order."""
-        known = set(CORE) | set(EXTRA) | set(ENTITY)
+    def entity_pairs(self, skip=()):
+        """ENTITY plus every provider poll pair not in CORE, ENTITY or `skip`, in order.
+
+        A full read passes EXTRA as `skip` (those were just read); the timed safety poll passes nothing,
+        so provider pairs that also sit in EXTRA (7.10/7.15) are still refreshed there.
+        """
+        known = set(CORE) | set(ENTITY) | set(skip)
         pairs = [pair for p in self.providers for pair in getattr(p, "poll", ())]
         good = [pair for pair in pairs if isinstance(pair, tuple) and len(pair) == 2 and all(type(i) is int for i in pair)]
         if len(good) != len(pairs):
@@ -240,7 +244,7 @@ class Robot:
                     log.info("core properties read: %d values", len(items))
                     await self.get_properties(EXTRA)
                 if entity:
-                    await self.get_properties(self.entity_pairs())
+                    await self.get_properties(self.entity_pairs(EXTRA if full else ()))
                 self.polled = self.polled or full
                 full = False
             except (RobotOffline, RobotError, TimeoutError, Denied) as e:

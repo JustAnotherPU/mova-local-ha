@@ -285,7 +285,7 @@ def test_core_poll_after_connect_and_dev_start(tls_files, tmp_path):
             assert seen == list(CORE)
             cmd = await ctrl(c)  # EXTRAS §4.5: the extras list, read right after the core
             assert [(p["siid"], p["piid"]) for p in cmd["params"]] == list(EXTRA) == \
-                [(8, 2), (27, 8), (27, 10), (27, 11), (7, 2), (7, 3), (7, 10), (7, 15), (7, 16)]
+                [(8, 2), (27, 8), (27, 10), (27, 11), (7, 2), (7, 3), (7, 10), (7, 15)]
             await reply(c, cmd["id"], items_for(cmd, {k: 1 for k in EXTRA}))
             await asyncio.sleep(0.05)
             assert robot.state()["properties"]["3.1"] == 77
@@ -298,27 +298,44 @@ def test_core_poll_after_connect_and_dev_start(tls_files, tmp_path):
     run(go())
 
 
-def test_connect_reads_voice_language_block(tls_files, tmp_path):
-    """EXTRAS §4.5: 7.10/7.15/7.16 (listenLanguageType/supportListenLanguage/listenLanguageSwitchStatus)
-    are read at connect so the language select has a state before its first change; PROPERTY-MAP.md rows
-    7.10/7.15/7.16 agree the rows exist in tables.py already — the gap was that 7.10 was not read at connect."""
-    from mova_local.robot import BLOCK, CORE, EXTRA
+@pytest.mark.parametrize("discovery_set, entity", [("extras", False), ("all", True)])
+def test_voice_language_pairs_on_extras_connect_and_all_safety_poll(
+        tls_files, tmp_path, monkeypatch, discovery_set, entity):
+    """7.10/7.15 are read at connect for extras (the compat path) and, for all, a provider poll keeps
+    them in the timed safety poll instead of being deduped away by entity_pairs()."""
+    import dataclasses
+    from types import SimpleNamespace
+    from mova_local import robot as r
+
+    monkeypatch.setattr(r, "SAFETY_IDLE", 0.2)
+    monkeypatch.setattr(r, "SAFETY_BUSY", 0.2)
 
     async def go():
         b = Broker(DID)
-        robot = Robot(b, Guard(Store(tmp_path)), CFG_ALL, clock=lambda: NOW, poll_delay=0.3)
+        cfg = dataclasses.replace(CFG, discovery_set=discovery_set)
+        robot = Robot(b, Guard(Store(tmp_path)), cfg, clock=lambda: NOW, poll_delay=0.3,
+                      providers=(SimpleNamespace(poll=((7, 10), (7, 15))),))
         async with running(tls_files, broker=b) as (_, port):
             c = await Client.open(port, ROBOT)
             await c.subscribe(CTRL, RESULT)
-            for _ in range(3):  # CORE in blocks of at most BLOCK
+            for block in [r.CORE, r.EXTRA] + ([r.ENTITY] if entity else []):
+                seen = []
+                while len(seen) < len(block):
+                    cmd = await ctrl(c)
+                    seen += [(p["siid"], p["piid"]) for p in cmd["params"]]
+                    await reply(c, cmd["id"], items_for(cmd, {(3, 2): 1, (4, 7): 0}))
+                assert seen == list(block)  # EXTRA carries 7.10/7.15; no duplicate provider pairs
+                if block is r.EXTRA:
+                    assert {(7, 10), (7, 15)} <= set(seen)
+            if not entity:
+                await c.nothing(0.5)  # extras: no ENTITY block and no timed poll
+                return
+            seen, want = [], list(r.CORE) + list(r.ENTITY) + [(7, 10), (7, 15)]
+            while len(seen) < len(want):
                 cmd = await ctrl(c)
-                assert len(cmd["params"]) <= BLOCK
-                await reply(c, cmd["id"], items_for(cmd, {k: 1 for k in CORE}))
-            cmd = await ctrl(c)  # the extras block, right after CORE
-            assert len(cmd["params"]) <= BLOCK
-            extra_seen = [(p["siid"], p["piid"]) for p in cmd["params"]]
-            assert extra_seen == list(EXTRA)
-            assert {(7, 10), (7, 15), (7, 16)} <= set(extra_seen)
+                seen += [(p["siid"], p["piid"]) for p in cmd["params"]]
+                await reply(c, cmd["id"], items_for(cmd, {(3, 2): 1, (4, 7): 0}))
+            assert seen == want
     run(go())
 
 
