@@ -95,7 +95,7 @@ class Context:
     broker_port: int = 19974
     vendor_port: int = 0  # broker port this vendor's robots were seen to dial; 0 = no hint
     entity_id_check: bool = True
-    vendor: str = "mova"  # CONNECTIVITY-HOSTS.md: a Dreame robot leaks DNS to public resolvers on its own
+    vendor: str = "mova"  # docs/CONNECTIVITY.md: a Dreame robot leaks DNS to public resolvers on its own
 
 
 # ---------------------------------------------------------------- Python and PSK (C2)
@@ -443,8 +443,8 @@ async def check_robot(stats, wait=0.0, poll=1.0, broker_port=19974, vendor_port=
                       "the robot completed TLS but sent no MQTT CONNECT that was accepted", detail)
     hint = f" (this vendor's robots seen so far dial {vendor_port}: check broker_port)" \
         if vendor_port and vendor_port != broker_port else ""
-    dreame_hint = "; the robot also asks 114.114.114.114 and 8.8.8.8 directly: block or redirect its UDP 53 egress" \
-        if vendor == "dreame" else ""
+    dreame_hint = "; the robot also asks 114.114.114.114 and 8.8.8.8 directly (seen on an r9419h): " \
+        "redirect its UDP 53 to your resolver (see addon/README.md)" if vendor == "dreame" else ""
     return Result("robot", False, "no_connection",
                   f"no connection from the robot: check its DNS answers and that a firewall does not block {broker_port}"
                   + hint + dreame_hint, detail)

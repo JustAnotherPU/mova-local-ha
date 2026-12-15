@@ -436,11 +436,12 @@ def test_robot(stats, ok, outcome):
 
 
 def test_robot_failure_names_dreame_dns_fallbacks():
-    """CONNECTIVITY-HOSTS.md F:45: the r9419h asks 114.114.114.114 and 8.8.8.8 directly when the
+    """docs/CONNECTIVITY.md: the r9419h asks 114.114.114.114 and 8.8.8.8 directly when the
     router is slow, so a local DNS override alone does not keep it local."""
     r = run(pf.check_robot(_stats(), vendor="dreame"))
     assert r.outcome == "no_connection"
     assert "114.114.114.114" in r.message and "8.8.8.8" in r.message
+    assert "r9419h" in r.message and "redirect its UDP 53" in r.message
 
 
 def test_robot_failure_mova_has_no_dreame_hint():
@@ -575,6 +576,13 @@ def test_run_all_hub_off_leaves_hub_checks_out():
     ids = [r.id for r in res]
     assert ids == ["advertise_host", "certificate", "robot", "ha_mqtt", "entity_ids"]
     json.dumps([r.as_dict() for r in res])
+
+
+def test_run_all_threads_vendor_into_the_robot_hint():
+    res = run(pf.run_all(_ctx(vendor="dreame", broker_stats=_stats())))
+    r = next(r for r in res if r.id == "robot")
+    assert r.outcome == "no_connection"
+    assert "114.114.114.114" in r.message and "8.8.8.8" in r.message
 
 
 def test_run_all_with_everything(keys, monkeypatch):
