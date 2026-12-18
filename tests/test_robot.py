@@ -379,6 +379,44 @@ def test_safety_poll_one_at_a_time(tls_files, tmp_path, monkeypatch):
     run(go())
 
 
+def test_failed_poll_retries_after_poll_retry_not_the_safety_tick(tls_files, tmp_path, monkeypatch):
+    """A read that fails right after a reconnect (the robot answers dev_start at once but get_properties a little
+    later) is tried again after POLL_RETRY, not SAFETY_IDLE. Otherwise the cache stays stale and `polled` False
+    for the whole idle interval (observed fw 4.3.9: ~5 min after the daily reconnect)."""
+    from mova_local import robot as r
+
+    async def go():
+        b = Broker(DID)
+        robot = Robot(b, Guard(Store(tmp_path)), CFG_ALL, clock=lambda: NOW, poll_delay=0)
+        monkeypatch.setattr(r, "SAFETY_IDLE", 30.0)  # must not be reached
+        monkeypatch.setattr(r, "SAFETY_BUSY", 30.0)
+        monkeypatch.setattr(r, "POLL_RETRY", 0.1)  # the retry the failed read uses
+        async with running(tls_files, broker=b) as (_, port):
+            c = await Client.open(port, ROBOT)
+            await c.subscribe(CTRL, RESULT)
+            docked = {(3, 2): 1, (4, 7): 0, (4, 1): 6}
+            # first read fails: the robot answers the first CORE block with an error (stands in for the TimeoutError
+            # seen live; both land in the same `failed` path, and an error reply avoids the 8 s call timeout here)
+            first = await ctrl(c)
+            assert first["params"][0]["siid"] == r.CORE[0][0]
+            await c.publish(RECV, dumps({"id": first["id"], "data": {"id": first["id"], "error": {"code": -1}}}))
+            assert not robot.polled
+            t0 = asyncio.get_running_loop().time()
+            # the retry comes after POLL_RETRY, well before SAFETY_IDLE; answer it in full this time
+            for block in (r.CORE, r.EXTRA, r.ENTITY):
+                seen = []
+                while len(seen) < len(block):
+                    cmd = await ctrl(c)
+                    seen += [(p["siid"], p["piid"]) for p in cmd["params"]]
+                    await reply(c, cmd["id"], items_for(cmd, docked))
+                assert seen == list(block)
+            assert asyncio.get_running_loop().time() - t0 < 20  # not the 30 s SAFETY_IDLE
+            await asyncio.sleep(0.05)
+            assert robot.polled  # the full read completed on the retry
+            c.close()
+    run(go())
+
+
 def test_each_new_robot_message_type_is_logged_once(caplog):
     import logging
     from mova_local.robot import Robot
