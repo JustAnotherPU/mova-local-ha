@@ -78,6 +78,37 @@ def test_missing_or_odd_catalogue_gives_no_options(voice_folder, raw):
     assert voices.catalogue() == []
 
 
+@pytest.mark.parametrize("raw", [
+    '{"code":0,"data":{"voices":[{"id":"TEST1","name":{"default":"Test voice"},"md5sum":"%s","size":20}]}}' % MD5,
+    '{"voices":[{"id":"TEST1","name":{"default":"Test voice"},"md5sum":"%s","size":20}]}' % MD5,
+    '[{"id":"TEST1","name":{"default":"Test voice"},"md5sum":"%s","size":20}]' % MD5,
+    '[{"id":"TEST1","name":"Test voice","md5":"%s","size":20}]' % MD5,  # [inferred] Dreame fields: string
+    '[{"id":"TEST1","name":"Test voice","md5sum":null,"md5":"%s","size":20}]' % MD5,  # md5sum null -> md5
+])                                                                      # name, md5 alias for md5sum
+def test_catalogue_shapes(voice_folder, raw):
+    """The MOVA envelope, a bare {"voices":[...]}, and a bare [...] list all resolve to the same entry."""
+    (voice_folder / "TEST1.pack").write_bytes(PACK)
+    write_catalogue(voice_folder, raw=raw)
+    assert voices.catalogue() == [{"key": "TEST1", "label": "TEST1 Test voice", "md5": MD5, "size": 20}]
+
+
+def test_catalogue_skips_bad_entries(voice_folder):
+    """Missing id/size/md5sum (and no md5 alias) are skipped; a missing name falls back to the bare key;
+    one valid entry survives either way, and nothing raises."""
+    (voice_folder / "TEST1.pack").write_bytes(PACK)
+    (voice_folder / "NONAME.pack").write_bytes(PACK)
+    write_catalogue(voice_folder,
+                     {"name": {"default": "No id"}, "md5sum": MD5, "size": len(PACK)},  # missing id
+                     {"id": "NOSIZE", "name": {"default": "No size"}, "md5sum": MD5},  # missing size
+                     {"id": "NOMD5", "name": {"default": "No md5"}, "size": len(PACK)},  # missing md5sum/md5
+                     {"id": "NONAME", "md5sum": MD5, "size": len(PACK)},  # missing name: survives, bare label
+                     voice("TEST1"))
+    assert voices.catalogue() == [
+        {"key": "NONAME", "label": "NONAME", "md5": MD5, "size": len(PACK)},
+        {"key": "TEST1", "label": "TEST1 Test voice", "md5": MD5, "size": len(PACK)},
+    ]
+
+
 # file route (§5.1, §2.2)
 
 class _Get:
