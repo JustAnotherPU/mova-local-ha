@@ -398,8 +398,11 @@ def test_a_bad_gif_only_at_rest_encrypted_halts_even_when_ecb_passes_by_chance(t
     robot.plain.add("/data/fileManage/" + name)
     real = album.ecb_decrypt
     monkeypatch.setattr(album, "ecb_decrypt", lambda d, p: b"garbage" if d == at_rest else real(d, p))
-    check(ex, ctx)
-    assert store_halted(ex) and name in store.album_halt_reason()
+    assert check(ex, ctx) == 1 and store_halted(ex) and name in store.album_halt_reason()
+    day = album.datetime.fromtimestamp(1765101000).strftime("%Y-%m-%d")
+    # saved as it came, like the JPEG case: the robot may have deleted its own copy (empty-pwd branch)
+    assert (tmp_path / "media" / "album" / day / name).read_bytes() == gif_1x1()[:-1]
+    assert len(quarantined(store)) == 1
 
 
 def test_halt_marker_write_failure_still_refuses_album_requests(tmp_path, monkeypatch):
