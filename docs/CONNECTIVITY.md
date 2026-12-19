@@ -15,7 +15,7 @@
   a resolver the robot uses — a resolver that does can look like "no internet" to the robot [observed].
 - `time.izatcloud.net` → `44.251.244.39`, UDP 123 — Qualcomm IZat/xtra NTP; a Qualcomm SDK default, not a
   Dreame endpoint. Time-only; blocking it costs nothing [observed].
-- `192.168.1.1`, UDP 53 — the router, asked first [observed].
+- The router (the DNS server from DHCP), UDP 53 — asked first [observed].
 - `114.114.114.114`, UDP 53 — Chinese public resolver; the robot retries here when the router is slow,
   which is how `dreame-eu.iot.dreame.tech` can leak its real address around a local override [observed].
 - `8.8.8.8`, UDP 53 — asked once for `10000.mt.eu.iot.dreame.tech`; not the steady-state resolver [observed].

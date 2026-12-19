@@ -193,6 +193,7 @@ No. The add-on publishes its own entities. Version 0.1 used [Tasshack dreame-vac
 | [docs/EXTRAS.md](docs/EXTRAS.md) | Schedules, voice packs, speech and other extras |
 | [docs/RULES.md](docs/RULES.md) | Safety rules and config options |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | What the robot sends and expects |
+| [docs/CONNECTIVITY.md](docs/CONNECTIVITY.md) | Hosts a Dreame robot was seen contacting, and what to block |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each version |
 
 ## Development
