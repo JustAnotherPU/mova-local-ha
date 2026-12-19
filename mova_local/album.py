@@ -668,14 +668,14 @@ class AlbumExport:
                 except AlbumError:
                     continue
                 if plain.startswith(MAGIC[ext]):
+                    if d is raw:  # the ECB step passed by chance (about 1 in 256): no pwd layer after all
+                        await self._halt(f"{name} arrived without the pwd encryption", arrival, plain, e, obj)
+                        raise Unencrypted(name)  # before the GIF check: a bad GIF without the pwd layer halts too
                     if ext == "gif":
                         problem = await asyncio.to_thread(_gif_problem, plain)
                         if problem is not None:
                             bad = (plain, problem)
                             continue
-                    if d is raw:  # the ECB step passed by chance (about 1 in 256): no pwd layer after all
-                        await self._halt(f"{name} arrived without the pwd encryption", arrival, plain, e, obj)
-                        raise Unencrypted(name)
                     await asyncio.to_thread(self._done_with, arrival, obj)
                     return plain
             if bad is not None:

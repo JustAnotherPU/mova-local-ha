@@ -389,6 +389,19 @@ def test_a_file_only_at_rest_encrypted_halts_even_when_ecb_passes_by_chance(tmp_
     assert len(quarantined(store)) == 1
 
 
+def test_a_bad_gif_only_at_rest_encrypted_halts_even_when_ecb_passes_by_chance(tmp_path, monkeypatch):
+    """The same chance pass with a malformed GIF: the missing pwd layer halts first; it is not a bad_gif retry."""
+    name = "pet_chance.gif"
+    at_rest = robot_cbc(gif_1x1()[:-1], FILE_KEY)  # truncated GIF, encrypted at rest, sent without the pwd layer
+    ex, robot, ctx, store = make(tmp_path, {"/data/fileManage/conf.json": conf(name),
+                                            "/data/fileManage/" + name: at_rest})
+    robot.plain.add("/data/fileManage/" + name)
+    real = album.ecb_decrypt
+    monkeypatch.setattr(album, "ecb_decrypt", lambda d, p: b"garbage" if d == at_rest else real(d, p))
+    check(ex, ctx)
+    assert store_halted(ex) and name in store.album_halt_reason()
+
+
 def test_halt_marker_write_failure_still_refuses_album_requests(tmp_path, monkeypatch):
     ex, robot, ctx, store = make(tmp_path, dict(ALBUM))
     robot.plain.add("/data/fileManage/conf.json")
