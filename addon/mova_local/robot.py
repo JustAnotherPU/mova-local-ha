@@ -242,10 +242,12 @@ class Robot:
 
     async def _poll(self, delay, wake):
         """The one poll loop (ENTITIES §4.1): a full read after connect and after each dev_start, else the safety
-        poll (CORE + ENTITY). One read in flight at a time; a failed read is logged and waits for the next tick."""
+        poll (CORE + ENTITY). One read in flight at a time; a failed read is logged and tried again after
+        POLL_RETRY, doubling up to the safety tick (SAFETY_IDLE without one) while it keeps failing."""
         await _woken(wake, delay)
         full = True
         entity = getattr(self.cfg, "discovery_set", None) == "all"  # the ENTITY block and timed polls serve `all` only
+        retry = POLL_RETRY
         while True:
             wake.clear()
             failed = False
@@ -262,12 +264,12 @@ class Robot:
                 log.warning("property poll failed: %s", type(e).__name__)  # a failed full read stays full
                 failed = True
             busy = entities.task_open(self.cache) or not entities.on_dock(self.cache)
-            if failed:
-                wait = POLL_RETRY  # retry soon, whatever the discovery set, instead of waiting a tick or a dev_start
-            elif entity:
-                wait = SAFETY_BUSY if busy else SAFETY_IDLE
+            tick = (SAFETY_BUSY if busy else SAFETY_IDLE) if entity else None
+            if failed:  # soon, then doubling up to the tick: a failure that stays must not loop every POLL_RETRY
+                cap = tick or SAFETY_IDLE
+                wait, retry = min(retry, cap), min(retry * 2, cap)
             else:
-                wait = None
+                wait, retry = tick, POLL_RETRY
             full = await _woken(wake, wait) or full
 
     def _on_publish(self, topic, payload):

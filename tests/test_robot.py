@@ -417,6 +417,32 @@ def test_failed_poll_retries_after_poll_retry_not_the_safety_tick(tls_files, tmp
     run(go())
 
 
+def test_a_failed_poll_that_keeps_failing_backs_off_to_the_safety_tick(tls_files, tmp_path, monkeypatch):
+    """A read that keeps failing (an error the robot repeats, a guard denial) is tried again after POLL_RETRY, then
+    after twice that, up to the safety tick, not every POLL_RETRY forever."""
+    from mova_local import robot as r
+
+    async def go():
+        b = Broker(DID)
+        robot = Robot(b, Guard(Store(tmp_path)), CFG_ALL, clock=lambda: NOW, poll_delay=0)
+        monkeypatch.setattr(r, "SAFETY_IDLE", 0.8)
+        monkeypatch.setattr(r, "SAFETY_BUSY", 0.8)
+        monkeypatch.setattr(r, "POLL_RETRY", 0.2)
+        async with running(tls_files, broker=b) as (_, port):
+            c = await Client.open(port, ROBOT)
+            await c.subscribe(CTRL, RESULT)
+            times = []
+            for _ in range(5):
+                cmd = await ctrl(c)
+                times.append(asyncio.get_running_loop().time())
+                await c.publish(RECV, dumps({"id": cmd["id"], "data": {"id": cmd["id"], "error": {"code": -1}}}))
+            gaps = [t1 - t0 for t0, t1 in zip(times, times[1:])]  # about 0.2, 0.4, 0.8, 0.8
+            assert gaps[0] < 0.35 and 0.3 < gaps[1] < 0.6 and gaps[2] > 0.65 and 0.65 < gaps[3] < 1.2, gaps
+            assert not robot.polled
+            c.close()
+    run(go())
+
+
 def test_each_new_robot_message_type_is_logged_once(caplog):
     import logging
     from mova_local.robot import Robot
