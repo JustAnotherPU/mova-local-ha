@@ -160,7 +160,7 @@ The project is developed and tested on a MOVA V50 Ultra (`mova.vacuum.r2582a`, f
 | MOVA E40 Ultra | | Reddit (firmware 4.3.9_1801) |
 | Dreame X50 Ultra (US) | `dreame.vacuum.r2489k` | [#2](https://github.com/JustAnotherPU/mova-local-ha/issues/2) |
 | Dreame X50 Ultra (EU) | `dreame.vacuum.r9538a` | [#2](https://github.com/JustAnotherPU/mova-local-ha/issues/2) |
-| Dreame X50 Master (EU) | `dreame.vacuum.r9434j` | firmware 4.3.9_3872 (cleaning, map, station, real-time video with `hub_gateway: on`) |
+| Dreame X50 Master (EU) | `dreame.vacuum.r9434j` | [PR #44](https://github.com/JustAnotherPU/mova-local-ha/pull/44) (firmware 4.3.9_3872, real-time video with `hub_gateway: on`) |
 | Dreame X60 Ultra (EU) | | [#2](https://github.com/JustAnotherPU/mova-local-ha/issues/2) |
 | Dreame (L-series Pro Ultra) | `dreame.vacuum.r9419h` | [#2](https://github.com/JustAnotherPU/mova-local-ha/issues/2), [#6](https://github.com/JustAnotherPU/mova-local-ha/pull/6) |
 | Dreame | `dreame.vacuum.r2338a` | [#10](https://github.com/JustAnotherPU/mova-local-ha/issues/10) |
