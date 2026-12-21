@@ -2,7 +2,8 @@
 
 No generic fan-out (PLAN §1): only `device_<DID>` sessions reach on_robot_publish; every other
 client is receive-only, so a client PUBLISH to `/ctrl/` or `/result/` never reaches a robot (R1).
-Robot-bound bytes leave only through send_to_robot, whose sole caller for `/ctrl/` is robot.call.
+Robot-bound bytes leave only through send_to_robot; `/ctrl/` is written by robot.call (through the guard) and, only
+for the opt-in temporary root shell, by robot.root_shell_action (root_shell.py; guard.py is unchanged).
 
 Several robots (extra_robots): every robot dials the same name and port (one MQTT shard per region, PROTOCOL §1), so
 one listener takes them all and keeps one slot per robot. The Broker object is the first robot's interface (slot 0,

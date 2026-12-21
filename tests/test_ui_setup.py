@@ -26,8 +26,11 @@ CSS = (UI / "setup.css").read_text()
 JS = (UI / "setup.js").read_text()
 FILES = {"setup.html": HTML, "setup.css": CSS, "setup.js": JS}
 
-# Routes the page calls that slice W adds (see the report): the O1 checks and the add-on restart.
-W_ROUTES = {("GET", "/api/setup/preflight"), ("POST", "/api/setup/restart")}
+# Routes the page calls that slice W adds (see the report): the O1 checks and the add-on restart, plus the
+# optional temporary root-shell provider routes.
+W_ROUTES = {("GET", "/api/setup/preflight"), ("POST", "/api/setup/restart"),
+            ("GET", "/api/setup/root-shell/status"), ("POST", "/api/setup/root-shell/start"),
+            ("POST", "/api/setup/root-shell/stop")}
 
 
 def onboard_routes(tmp_path):
@@ -139,7 +142,8 @@ def test_posts_send_json():
 # ---------------------------------------------------------------- typed confirmations, read-only load
 
 @pytest.mark.parametrize("word, path", [("SWITCH", "api/setup/licence/switch"),
-                                        ("ROLLBACK", "api/setup/licence/rollback")])
+                                        ("ROLLBACK", "api/setup/licence/rollback"),
+                                        ("ROOT SHELL", "api/setup/root-shell/start")])
 def test_typed_confirmation(word, path):
     assert f'"{word}"' in JS and word in HTML
     assert re.search(rf'post\("{path}",\s*{{\s*confirm:', JS)
@@ -314,6 +318,27 @@ def test_remove_section_is_shown_only_with_the_option():
         assert f'id="{button}"' in section
     assert all(f'id="{b}" disabled' in section for b in ("btn-pin-remove", "btn-pin-arm", "btn-pin-disarm",
                                                          "btn-pin-set"))
+
+
+def test_root_shell_texts_and_gates():
+    ready = {"option": True, "wired": True, "host": "192.0.2.7", "port": 22, "user": "root", "active": False}
+    texts = {"off": {**ready, "option": False}, "build": {**ready, "wired": False}, "noaddr": {**ready, "host": ""},
+             "ready": ready, "active": {**ready, "active": True}, "none": None}
+    gates = [[ready, "ROOT SHELL", ""], [ready, "root shell", "Type ROOT SHELL"],
+             [{**ready, "option": False}, "ROOT SHELL", "option root_shell is off"],
+             [{**ready, "wired": False}, "ROOT SHELL", "not available"],
+             [{**ready, "active": True}, "ROOT SHELL", "active"], [{**ready, "host": ""}, "ROOT SHELL", "root_shell_host"],
+             [None, "ROOT SHELL", "could not be read"]]
+    code = (f"const T = {json.dumps(texts)}; const G = {json.dumps(gates)};"
+            "this.out = [Object.fromEntries(Object.entries(T).map(([k, v]) => [k, rootShellText(v)])),"
+            "G.map(g => rootShellBlock(...g))];")
+    text, gate = _node(code)
+    assert "Off" in text["off"] and "Not available" in text["build"] and "root_shell_host" in text["noaddr"]
+    assert "Ready" in text["ready"] and "Active" in text["active"] and "could not be read" in text["none"]
+    assert gate[0] == "" and all(gate[1:])
+    for check in gate[2:]:
+        assert any(word in check for word in ("option root_shell", "not available", "active", "root_shell_host",
+                                               "could not be read", "ROOT SHELL"))
 
 
 def test_remove_needs_the_typed_word_and_the_box():

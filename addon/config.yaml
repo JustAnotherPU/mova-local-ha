@@ -70,6 +70,8 @@ options:
   robot_firmware: ""
   album_iv: ""
   map_destructive: false
+  root_shell: false
+  root_shell_host: ""
   camera_pin: ""
   camera_pin_change: false
   camera_pin_remove: false
@@ -125,6 +127,8 @@ schema:
   robot_firmware: "str?"
   album_iv: "password?"
   map_destructive: "bool"
+  root_shell: "bool"
+  root_shell_host: "str?"
   camera_pin: "password?"
   camera_pin_change: "bool"
   camera_pin_remove: "bool"

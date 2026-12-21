@@ -156,6 +156,27 @@ function firstPinBlock(cam, a, b, stored) {
   return "";
 }
 
+// Temporary root shell: what the status says, and "" when it may be started, else why not.
+function rootShellText(s) {
+  if (!s) return "The root shell state could not be read.";
+  if (s.active) return `Active: SSH is listening on port ${s.port} for ${s.user}@${s.host}. ` +
+    "Stop it here or reboot the robot to remove it.";
+  if (!s.option) return "Off: set the add-on option root_shell to true and restart the add-on.";
+  if (!s.wired) return "Not available in this build (needs openssl and the bundled aarch64 Dropbear binary).";
+  if (!s.host) return "Ready once root_shell_host (or device_ip) is set to the robot's address.";
+  return `Ready: starts a key-only SSH server on port ${s.port} for ${s.user}@${s.host} under /tmp.`;
+}
+
+function rootShellBlock(s, typed) {
+  if (!s) return "The root shell state could not be read.";
+  if (!s.option) return "The add-on option root_shell is off.";
+  if (!s.wired) return "Temporary root shell is not available in this build.";
+  if (s.active) return "A root shell session is active; stop it first.";
+  if (!s.host) return "Set root_shell_host (or device_ip) to the robot's address first.";
+  if (typed !== "ROOT SHELL") return "Type ROOT SHELL to confirm.";
+  return "";
+}
+
 // ---------------------------------------------------------------- talking to the add-on
 
 async function request(method, path, body) {
@@ -191,7 +212,7 @@ async function post(path, body, asFile) {
 // ---------------------------------------------------------------- page state and rendering
 
 const S = {status: null, statusCode: 0, statusError: "", checks: null, checksCode: 0, names: [], token: null,
-           restartPending: false, fill: true, access: null};
+           restartPending: false, fill: true, access: null, rootShell: null, rootKeyPem: null};
 
 function $(id) { return document.getElementById(id); }
 
@@ -224,8 +245,13 @@ async function loadChecks() {
   S.overrides = res.data && res.data.dns_overrides;
 }
 
+async function loadRootShell() {
+  const res = await get("api/setup/root-shell/status");
+  S.rootShell = res.status === 200 && res.data && res.data.ok ? res.data : null;
+}
+
 async function refresh() {
-  await Promise.all([loadStatus(), loadChecks()]);
+  await Promise.all([loadStatus(), loadChecks(), loadRootShell()]);
   render();
 }
 
@@ -239,6 +265,7 @@ function render() {
   renderRecipes();
   renderLicence();
   renderCamera();
+  renderRootShell();
   gate();
 }
 
@@ -335,6 +362,16 @@ function renderCamera() {
   $("btn-pin-arm").disabled = !(cam && cam.wired && cam.pin_remove && cam.no_pin);
 }
 
+function renderRootShell() {
+  const rs = S.rootShell;
+  say("root-shell-state", rootShellText(rs));
+  $("root-shell-start").hidden = !(rs && rs.option && rs.wired && !rs.active);
+  const showKey = !!(rs && rs.active && S.rootKeyPem);
+  $("root-shell-generated").hidden = !showKey;
+  if (!showKey) $("root-shell-key-text").value = "";
+  $("btn-root-shell-stop").hidden = !(rs && rs.active);
+}
+
 function gate() {
   const cam = S.status && S.status.camera;
   const pinWhy = pinBlock(cam, $("in-new-pin").value, $("in-new-pin-again").value, $("in-pin-stored").checked);
@@ -352,6 +389,9 @@ function gate() {
   $("btn-switch").disabled = !!block || $("in-switch").value !== "SWITCH";
   const backup = !!(S.status && S.status.licence && S.status.licence.backup);
   $("btn-rollback").disabled = !backup || $("in-rollback").value !== "ROLLBACK";
+  const rootWhy = rootShellBlock(S.rootShell, $("in-root-shell-confirm").value);
+  say("root-shell-gate", rootWhy);
+  $("btn-root-shell-start").disabled = !!rootWhy;
 }
 
 // ---------------------------------------------------------------- button handlers (each one is a user action)
@@ -625,6 +665,76 @@ async function doRollback() {
   await refresh();
 }
 
+async function startRootShell() {
+  const typed = $("in-root-shell-confirm").value;
+  if (rootShellBlock(S.rootShell, typed)) return;
+  const file = $("in-root-shell-pubkey").files[0];
+  let publicKey = "";
+  if (file) {
+    if (file.size > 4096) {
+      say("root-shell-msg", "The public key file must be at most 4096 bytes.");
+      return;
+    }
+    publicKey = (await file.text()).trim();
+    if (!publicKey) {
+      say("root-shell-msg", "The chosen public key file is empty.");
+      return;
+    }
+  }
+  busy("btn-root-shell-start", true);
+  say("root-shell-msg", "Starting the temporary SSH server on the robot...");
+  const res = await post("api/setup/root-shell/start",
+    {confirm: typed, temporary_root_ssh: true, ...(publicKey ? {public_key: publicKey} : {})});
+  $("in-root-shell-confirm").value = "";
+  $("in-root-shell-pubkey").value = "";
+  if (res.status === 200) {
+    S.rootKeyPem = res.data.private_key || null;
+    if (S.rootKeyPem) {
+      $("root-shell-key-text").value = S.rootKeyPem;
+      say("root-shell-msg", `Started on port ${res.data.port} as ${res.data.user}. Copy or download the ` +
+        `private key now; it is shown only this once and is not stored. Then run: ${res.data.ssh_command}`);
+    } else {
+      say("root-shell-msg", `Started on port ${res.data.port} as ${res.data.user} using your uploaded public ` +
+        `key. Run: ${res.data.ssh_command}`);
+    }
+  } else {
+    S.rootKeyPem = null;
+    say("root-shell-msg", why(res));
+  }
+  await loadRootShell();
+  render();
+  busy("btn-root-shell-start", false);
+}
+
+function downloadRootShellKey() {
+  if (!S.rootKeyPem) {
+    say("root-shell-msg", "No generated private key is held on this page. Stop the root shell and start it " +
+      "again to get a new one.");
+    return;
+  }
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([S.rootKeyPem], {type: "application/x-pem-file"}));
+  link.download = "mova-root-shell-key";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  say("root-shell-msg", "Downloaded. Delete the key file after use; the robot accepts only this session's key.");
+}
+
+async function stopRootShell() {
+  busy("btn-root-shell-stop", true);
+  say("root-shell-msg", "Stopping the temporary SSH server on the robot...");
+  const res = await post("api/setup/root-shell/stop", {});
+  S.rootKeyPem = null;
+  $("root-shell-key-text").value = "";
+  say("root-shell-msg", res.status === 200 ? "Stopped: the SSH server and its key line are gone from the robot."
+    : why(res));
+  await loadRootShell();
+  render();
+  busy("btn-root-shell-stop", false);
+}
+
 // ---------------------------------------------------------------- wiring
 
 const CLICKS = {
@@ -634,12 +744,14 @@ const CLICKS = {
   "btn-restart-top": restartAddon, "btn-switch": doSwitch, "btn-rollback": doRollback,
   "btn-pin-clear": clearPinStop, "btn-pin-change": changePin, "btn-pin-read": readPinState,
   "btn-pin-remove": removePin, "btn-pin-arm": armOn, "btn-pin-disarm": armOff, "btn-pin-set": setFirstPin,
+  "btn-root-shell-start": startRootShell, "btn-root-shell-key": downloadRootShellKey,
+  "btn-root-shell-stop": stopRootShell,
 };
 
 const INPUTS = {
   "in-switch": gate, "in-rollback": gate, "in-new-pin": gate, "in-new-pin-again": gate, "in-pin-stored": gate,
   "in-pin-remove": gate, "in-pin-remove-ack": gate, "in-first-pin": gate, "in-first-pin-again": gate,
-  "in-first-pin-stored": gate,
+  "in-first-pin-stored": gate, "in-root-shell-confirm": gate,
 };
 
 function wire() {

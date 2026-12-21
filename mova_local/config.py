@@ -79,6 +79,8 @@ class Config:
     robot_firmware: str = _opt("str?", "")
     album_iv: str = _opt("str?", "", secret=True)  # album.py: the firmware's album IV, hex; supplied by the user (R6)
     map_destructive: bool = _opt("bool", False)  # PHASE2 §B4: class X map edits; off until the restore test (Q1)
+    root_shell: bool = _opt("bool", False)  # setup page: start a temporary root SSH session on the robot (/tmp only)
+    root_shell_host: str = _opt("str?", "")  # robot IPv4 for the root shell; empty = device_ip (when no NAT sits between)
     # camera
     camera_pin: str = _opt("str?", "", secret=True)
     camera_pin_change: bool = _opt("bool", False)  # PLAN3 §2: the ingress PIN change route (slice D); off until T5
@@ -195,7 +197,8 @@ def robot_configs(cfg):
             device_uid=item.get("device_uid", ""), mac=item.get("mac", ""),
             photo_export_dir=f"{cfg.photo_export_dir.rstrip('/')}/{_slug(item['device_name'])}",
             robot_firmware="", album_export=False, album_iv="", camera_pin="", camera_pin_change=False,
-            camera_pin_remove=False, rt_url="", hub=False, hub_passthrough="", tx_product_key="", tx_device_name="",
+            camera_pin_remove=False, root_shell=False, root_shell_host="", rt_url="", hub=False,
+            hub_passthrough="", tx_product_key="", tx_device_name="",
             tx_device_secret="", ledger_import_file=""))
     return out
 

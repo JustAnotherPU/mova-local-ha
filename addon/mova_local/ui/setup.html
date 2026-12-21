@@ -233,6 +233,40 @@
     <p id="pin-set-msg" class="msg" aria-live="polite"></p>
   </div>
 </section>
+
+<section aria-labelledby="h-root-shell">
+  <h2 id="h-root-shell">7. Temporary root shell (optional)</h2>
+  <p>Off by default: turn on the add-on option <code>root_shell</code> and restart the add-on. It starts a
+     temporary key-only SSH server on the robot, for the root user, using files under <code>/tmp</code> only.
+     Nothing is written to the robot's persistent storage. Stop it here or reboot the robot to remove it; the
+     add-on never installs an SSH server that survives a reboot.</p>
+  <p id="root-shell-state" class="msg" aria-live="polite"></p>
+  <div id="root-shell-start" hidden>
+    <p>Upload your own SSH public key, or leave it empty. Without a public key the add-on generates a session key
+       and shows the private key once right here; it is never stored on the add-on's disk.</p>
+    <div class="field">
+      <label for="in-root-shell-pubkey">SSH public key file (optional: one authorized_keys line)</label>
+      <input id="in-root-shell-pubkey" type="file">
+    </div>
+    <div class="field">
+      <label for="in-root-shell-confirm">Type ROOT SHELL to confirm</label>
+      <input id="in-root-shell-confirm" type="text" autocomplete="off" spellcheck="false">
+    </div>
+    <p id="root-shell-gate" class="msg"></p>
+    <button type="button" id="btn-root-shell-start" disabled>Start the temporary root shell</button>
+  </div>
+  <div id="root-shell-generated" hidden>
+    <div class="field">
+      <label for="root-shell-key-text">Generated private SSH key (shown once; copy or download now, not stored)</label>
+      <textarea id="root-shell-key-text" rows="8" cols="60" readonly spellcheck="false" autocomplete="off"></textarea>
+    </div>
+    <button type="button" id="btn-root-shell-key">Download the SSH key</button>
+  </div>
+  <div class="row">
+    <button type="button" id="btn-root-shell-stop" hidden>Stop the root shell</button>
+  </div>
+  <p id="root-shell-msg" class="msg" aria-live="polite"></p>
+</section>
 </main>
 </body>
 </html>

@@ -36,7 +36,8 @@ import time
 from types import SimpleNamespace
 
 from . import cloud_api, config, dnsd, extras, hass_ws, httpd, hub, mapdata, mapvault, preflight, provider, say
-from . import album, cruise, gallery, mapedit, onboard, photo_export, rooms, settings, shortcuts, station, tasks, teasepet
+from . import album, cruise, gallery, mapedit, onboard, photo_export, rooms, root_shell, settings, shortcuts, station
+from . import tasks, teasepet
 from . import mqtt_codec as m
 from . import takephoto, uploads, voices, web
 from .ui import map as map_page
@@ -623,6 +624,7 @@ async def start(cfg, root, host=None):
     robot.on_event(store.append_event)  # the one place events are persisted (HA-INTEGRATION §6)
     vault = mapvault.Vault(store)
     app.setup_routes = SetupRoutes(app)
+    app.root_shell = root_shell.RootShell(store, cfg, robot)  # temporary SSH session on the robot (/tmp only)
     sel = functools.partial(rooms.selected_map_id, forward.saved_map_file)  # selected map id (PLAN3 slice B)
     edit = mapedit.MapEdit(guard, store, vault, forward.saved_map_file, lambda: forward.live, cfg.advertise_host,
                            cfg.upload_http_port, destructive_enabled=cfg.map_destructive)
@@ -649,6 +651,7 @@ async def start(cfg, root, host=None):
         providers.append(app.album)
     app.take_photo = takephoto.TakePhoto(camera, lambda: robot.connected_at, app.album)  # VIDEO.md §6
     providers.append(app.take_photo)
+    providers.append(app.root_shell)
     robot.providers = tuple(providers)
     app.ctx = ctx = MapContext(robot, providers)
     app.api = cloud_api.CloudApi(cfg, broker, robot, forward, store)
@@ -672,7 +675,8 @@ async def start(cfg, root, host=None):
         if cfg.integration_api:  # C3: no 13267 while it is off
             app.api_server = await cloud_api.serve(where["api"], cfg.api_port, app.api, tls)
             app.held.add((cfg.api_port, "tcp"))
-        app.uploads_handler = uploads.Uploads(store, cfg.device_ip, vault=vault, on_frame=take_frame)
+        app.uploads_handler = uploads.Uploads(store, cfg.device_ip, vault=vault, on_frame=take_frame,
+                                              root_shell=app.root_shell)
         app.uploads_router = uploads.Router(app.uploads_handler)
         for x in app.extra:  # before the port opens, so no extra robot's upload reaches the first robot's handler
             app.uploads_router.add(x.uploads_handler)

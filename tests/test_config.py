@@ -70,6 +70,10 @@ def test_phase3_options_defaults(tmp_path):
     assert load(write(tmp_path, {**REQUIRED, "camera_pin_change": True})).camera_pin_change is True
     assert load(write(tmp_path, REQUIRED)).camera_pin_remove is False  # never run on a robot: off by default
     assert load(write(tmp_path, {**REQUIRED, "camera_pin_remove": True})).camera_pin_remove is True
+    assert load(write(tmp_path, REQUIRED)).root_shell is False  # temporary root SSH: explicit opt-in only
+    assert load(write(tmp_path, {**REQUIRED, "root_shell": True})).root_shell is True
+    assert load(write(tmp_path, REQUIRED)).root_shell_host == ""
+    assert load(write(tmp_path, {**REQUIRED, "root_shell_host": "192.0.2.7"})).root_shell_host == "192.0.2.7"
 
 
 @pytest.mark.parametrize("value", ["198.51.100.4:8884", "mqtt-addon.local:1", "h:65535"])
@@ -91,7 +95,7 @@ def test_hub_passthrough_bad(tmp_path, value):
     {"device_id": "unknown"}, {"device_id": 1000000001}, {"device_id": "10/1"}, {"device_id": "-"}, {"device_id": "1-2"},
     {"region": "e/u"}, {"device_model": "a+b"}, {"device_uid": "#"},
     {"camera_pin": 1234}, {"device_name": ""}, {"advertise_host": 5},
-    {"integration_api": "false"}, {"hub": 1}, {"camera_pin_change": "true"}, {"camera_pin_remove": 1}, {"dns": "yes"}, {"dns": False}, {"hub_passthrough": 5},
+    {"integration_api": "false"}, {"hub": 1}, {"camera_pin_change": "true"}, {"camera_pin_remove": 1}, {"root_shell": "true"}, {"root_shell_host": 5}, {"dns": "yes"}, {"dns": False}, {"hub_passthrough": 5},
     {"hub_gateway_port": 0}, {"hub_gateway_port": "80"},
 ])
 def test_bad_types(tmp_path, bad):

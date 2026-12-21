@@ -120,6 +120,7 @@ Some robot commands can't be undone, so everything sent to the robot goes throug
 - When the robot uploads a file it deletes its own copy, so each robot path is requested once, ever. A ledger on disk records the request before it goes out.
 - Map edits that replace a map stay off until you turn on `map_destructive`. Each asks you to type the map or room name and takes a backup first.
 - Deleting a shortcut, the multi-floor setting and camera PIN changes answer only through Home Assistant ingress, each with a one-time ticket. A PIN change stops after two failed checks (the robot locks the camera after five). Removing the camera PIN sits behind its own option, `camera_pin_remove`.
+- A temporary root shell sits behind its own option, `root_shell` (off by default): a session-only SSH server under `/tmp` using your own uploaded public key or a generated key shown once on the setup page, stopped from the setup page or by a reboot. The guard file is unchanged; that one bootstrap action is isolated in `root_shell.py`.
 - No vendor licence push with missing fields.
 
 The debug endpoint has no password. It answers only through Home Assistant ingress and is not published on the network.

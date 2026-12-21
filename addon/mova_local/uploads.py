@@ -4,7 +4,9 @@ PUT/POST under a known prefix streams to `<target>.part` in 64 KiB pieces, then 
 Every other method gets 200 "ok" with Allow: the robot probes first and gives up on a 405.
 GET and HEAD under /voice/ are the voice-pack file route (EXTRAS §5.1), matched before that answer.
 GET and HEAD under /mapvault/ serve a map-vault archive for a restore (PHASE2 §B3): to device_ip only, and only
-a name the vault issued (mapvault.Vault.issue). After each stored upload the vault (if any) gets a copy (§B3 step 1).
+a name the vault issued (mapvault.Vault.issue). GET and HEAD under /root-shell/ serve the temporary root-shell
+bootstrap assets to device_ip only while root_shell.RootShell has the matching session token. After each stored
+upload the vault (if any) gets a copy (§B3 step 1).
 """
 import asyncio
 import logging
@@ -21,11 +23,12 @@ ALLOW = "PUT, POST, GET, HEAD, OPTIONS"
 
 
 class Uploads:
-    def __init__(self, store, device_ip="", vault=None, on_frame=None):
+    def __init__(self, store, device_ip="", vault=None, on_frame=None, root_shell=None):
         self.store = store
         self.device_ip = device_ip
         self.vault = vault
         self.on_frame = on_frame  # called with the I-frame of a live map upload (/0, /1), see _live_frame
+        self.root_shell = root_shell  # optional root_shell.RootShell: serves /root-shell/<token>/<kind> to device_ip
         self._warned = self._voice_warned = False
 
     async def handle(self, req):
@@ -33,6 +36,12 @@ class Uploads:
             return await self._voice(req)
         if req.method in ("GET", "HEAD") and (req.path + "/").startswith("/mapvault/"):
             return await self._mapvault(req)
+        if req.method in ("GET", "HEAD") and (req.path + "/").startswith("/root-shell/"):
+            if self.root_shell is not None:
+                answer = self.root_shell.serve(req, self._from_device(req))
+                if answer is not None:
+                    return answer
+            return 404, "not found", {}
         if req.method not in ("PUT", "POST"):
             return 200, "ok", {"Allow": ALLOW}
         if self.device_ip:

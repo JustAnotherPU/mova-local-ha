@@ -2,7 +2,9 @@
 and the only writer of `/ctrl/` (PROTOCOL §4.3-§5).
 
 Every command to the robot leaves through _send_ctrl, which publishes the guard's canonical params
-and nothing else (RULES R1-R4). Robot payloads are data (R5): bad JSON or odd shapes are logged, never raised.
+and nothing else (RULES R1-R4). The one explicit exception is root_shell_action, the fixed 4/6 bootstrap of the
+opt-in temporary root shell (root_shell.py); guard.py itself is unchanged. Robot payloads are data (R5): bad JSON
+or odd shapes are logged, never raised.
 """
 import asyncio
 import itertools
@@ -215,6 +217,25 @@ class Robot:
         rid = next(self._ids)
         envelope = {"mid": next(self._mids), "did": did, "id": rid, "method": method, "from": "userIot"}
         envelope.update(safe if method in TOP_LEVEL else {"params": safe})  # R21: fields beside "method"
+        self.broker.send_to_robot(topic, json.dumps(envelope, separators=(",", ":")).encode())
+        return rid
+
+    def root_shell_action(self, name, object_name, pwd):
+        """Publish one fixed 4/6 bootstrap action for root_shell.py (its only caller; guard.py is not modified).
+
+        Deliberately outside guard.check: the opt-in root-shell feature needs one 4/6 with a pwd built by
+        root_shell.py from the add-on's own advertise_host and a random token, not from any request body. The named
+        file is never actually uploaded; the robot's upload hook pastes pwd into its shell line before fds_hook.sh
+        runs. Every field is fixed here or validated by root_shell.py.
+        """
+        did = self.broker.did
+        topic = f"/ctrl/{did}/"
+        if did is None or not self.broker.robot_reachable(topic):
+            raise RobotOffline("robot not connected or not subscribed to /ctrl/")
+        inner = json.dumps({"name": name, "object": object_name, "pwd": pwd}, separators=(",", ":"))
+        rid = next(self._ids)
+        envelope = {"mid": next(self._mids), "did": did, "id": rid, "method": "action", "from": "userIot",
+                    "params": {"did": did, "siid": 4, "aiid": 6, "in": [{"piid": 10, "value": inner}]}}
         self.broker.send_to_robot(topic, json.dumps(envelope, separators=(",", ":")).encode())
         return rid
 
