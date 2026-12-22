@@ -210,6 +210,7 @@ State topic `<base>/sensor/<suffix>/state`. "enum" = E4 + E5.
 | `station_drainage_status` | Station Drainage Status | 27.5 | `idle` (0), `draining` (1) | | |
 | `hot_water_status` | Hot Water Status | 27.15 | `disabled` (0), `enabled` (1) | | |
 | `self_wash_base_status` | Self-Wash Base Status | 4.25 | `idle` (0), `washing` (1), `drying` (2), `returning` (3), `paused` (4), `clean_add_water` (5), `returning_to_drain` (6), `returning_for_dry_mop` (7) | | |
+| `washing_what` | Washing What | 4.25 | `station`, `mops`, `none`: the robot reports a base cleaning as `washing` too. `station` when the washing follows a press of `base_station_cleaning`; one started on the robot or in the vendor app reads `mops` | | |
 | `auto_empty_status` | Auto Empty Status | 15.5 | `idle` (0), `active` (1), `not_performed` (2), `returning` (3) | | |
 | `low_water_warning` | Low Water Warning | 4.41 | `no_warning` (0, 1), `no_water_left` (2), `no_water_left_after_clean` (3), `no_water_for_clean` (4), `low_water` (5), `tank_not_installed` (6) | | |
 | `drying_progress` | Drying Progress | 4.64 | int | % | `drying` |

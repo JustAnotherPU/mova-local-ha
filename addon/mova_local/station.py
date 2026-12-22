@@ -16,7 +16,7 @@ What it publishes (existence rule, PHASE2 §A: an entity only once the robot ans
   config, one press per 60 s per button; the part's percent and hours are read fresh and logged before the press
   and read again after it.
 - Sensors (§A8): dust_bag_drying_status, dust_bag_drying_left, dust_collection, relocation_status, status (4.1),
-  task_type, stream_status, firmware_version, mapping_time; binary sensors charging_state,
+  task_type, stream_status, firmware_version, mapping_time, washing_what; binary sensors charging_state,
   lds_status, maintenance (a part at or below 5 %, as upstream). Percent and hours sensors of the PARTS that
   entities.py and the extras don't cover, named as their properties, once the part was counted above 0 (#12).
 No route and no send_command. base_station_self_repair (a siid 99 `bittest` write) is class N: nothing here builds
@@ -30,6 +30,7 @@ Sources: Tasshack dreame-vacuum v2.0.3 (MIT), cited per row as [T file:line].
 import asyncio
 import logging
 import math
+import time
 
 from . import entities as ent
 from . import tables as t
@@ -210,6 +211,9 @@ def _counters(items, left, hours):
     return tuple(v if type(v) is int else None for v in (got.get(left), got.get(hours)))
 
 
+BASE_STARTS = 60.0  # s [inferred]: a base cleaning that was accepted has begun by then
+
+
 class Station:
     name = "station"
     poll = tuple(dict.fromkeys((
@@ -225,6 +229,7 @@ class Station:
         self._store = store  # keeps the parts ever seen above 0 across restarts (maintenance_items)
         self._tracked = store.tracked_parts() if store is not None else set()
         self._saved = set(self._tracked)  # what the store holds; a failed write is tried again next round
+        self._base_asked = None  # when this add-on last asked for a base cleaning
         self._pressed = {}  # reset part -> loop time of the last press that went to the robot
         self.commands = {f"button/{s}": self._handler(getattr(self, f"_{s}")) for s in STATION_BUTTONS}
         self.commands.update({f"button/reset_{part}": self._handler(self._reset, part) for part in RESETS})
@@ -258,6 +263,8 @@ class Station:
         if ent.num(c, (4, 2)) is not None:
             yield "sensor", "mapping_time", {"name": "Mapping Time", "icon": "mdi:map-clock",
                                              "unit_of_measurement": "min", "device_class": "duration"}
+        if ent.num(c, (4, 25)) is not None:
+            yield "sensor", "washing_what", {"name": "Washing What", "entity_category": "diagnostic"}
         if isinstance(getattr(self._robot, "firmware", None), str):
             yield "sensor", "firmware_version", {"name": "Firmware Version", "icon": "mdi:chip",
                                                  "entity_category": "diagnostic"}
@@ -296,6 +303,7 @@ class Station:
                                        dust_bag_drying(c))
         mapping = ent.num(c, (4, 2))
         out["mapping_time"] = (None if mapping is None else str(mapping), None, fast_mapping(c))
+        out["washing_what"] = (self._job(c), None, True)
         firmware = getattr(self._robot, "firmware", None)
         out["firmware_version"] = (firmware if isinstance(firmware, str) else None, None, True)
         status = ent.charging_status(c)  # charging below the full level [T dreame/device.py:9489-9494]
@@ -349,7 +357,16 @@ class Station:
         if not station_cleaning_available(ctx.cache):
             log.info("base_station_cleaning refused: not available")
             return
-        await self._wash(ctx, "base_station_cleaning", "5,1")
+        if await self._wash(ctx, "base_station_cleaning", "5,1") in (0, None):
+            self._base_asked = time.monotonic()  # the robot calls it "washing", as it does for its mops
+
+    def _job(self, c):
+        """What is being washed: "station", "mops" or "none". A pause does not end it. Only a base cleaning asked for
+        here is known: one started on the robot or in the vendor app reads "mops"."""
+        busy = ent.washing(c) or ent.washing_paused(c)
+        if self._base_asked is not None and not busy and time.monotonic() - self._base_asked > BASE_STARTS:
+            self._base_asked = None
+        return "none" if not busy else "mops" if self._base_asked is None else "station"
 
     async def _clear_warning(self, ctx):  # [T dreame/device.py:5866-5940]; legacy_warnings models not ported
         c = ctx.cache
