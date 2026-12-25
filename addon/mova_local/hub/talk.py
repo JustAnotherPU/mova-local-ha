@@ -103,6 +103,7 @@ class Talk:
         self.cfg, self.broker, self.agent_port = cfg, broker, agent_port
         self.speaker = asyncio.Lock()  # one speaker at a time
         self.live = None  # the LiveTalk of the puller behind /live.flv while it streams (set by flv.Flv)
+        self.info = lambda: broker.xp2p_info  # Dreame never reports it: the hub swaps in the STUN-built one
 
     async def _take(self, wait):
         try:
@@ -127,7 +128,7 @@ class Talk:
         data = await req.body(TALK_MAX)
         if data[:3] != b"FLV":
             return 400, {"error": "not FLV"}, {}
-        info = self.broker.xp2p_info
+        info = self.info()
         if info is None:
             return 503, {"error": "no xp2p info from the robot yet"}, {}
         if not await self._take(TALK_WAIT):
@@ -158,7 +159,7 @@ class Talk:
             self.speaker.release()
 
     async def _live(self, req):
-        info = self.broker.xp2p_info
+        info = self.info()
         if info is None:
             return 503, {"error": "no xp2p info from the robot yet"}, {}
         if not await self._take(LIVE_WAIT):

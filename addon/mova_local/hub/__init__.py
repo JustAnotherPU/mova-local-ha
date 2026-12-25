@@ -289,6 +289,7 @@ async def start_embedded(cfg, secret, *, mqtt_host=None):
         flv = Flv(cfg, hub.broker, agent_port, Talk(cfg, hub.broker, agent_port))
         if cfg.xp2p_from_stun:
             flv.stun = hub.stun
+            flv.talk.info = flv._info_from_stun
         hub.flv = await httpd.serve(cfg.http_host, cfg.flv_port, flv.handle)
     except OSError as e:
         await hub._close("failed", f"real-time video off: the {what} could not open ({e.strerror or type(e).__name__})")
