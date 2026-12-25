@@ -35,6 +35,7 @@ def test_defaults_with_only_required(tmp_path):
     assert cfg.discovery_set == "all"
     assert cfg.synthetic_iframe is False
     assert cfg.select_saved_map_before_room_clean is False
+    assert cfg.map_clean is False
     assert cfg.obstacle_photos is True
     assert cfg.log_level == "info"
     assert cfg.device_id == ""

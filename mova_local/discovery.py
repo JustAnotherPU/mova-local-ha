@@ -13,6 +13,7 @@ import dataclasses
 import json
 import logging
 import re
+import threading
 from datetime import datetime, timezone
 
 from . import entities as ent
@@ -113,6 +114,9 @@ class Discovery:
         self.cfg, self.broker, self.robot, self.store, self.extras, self.voices = cfg, broker, robot, store, extras, voices
         self.forward = forward  # saved map (upload /9) and newest live frame (ENTITIES §6)
         self._map = (None, None)  # (saved-map Frame, SavedMap or None built from it)
+        self._clean = (None, None)  # (SavedMap it was built from, cleaned SavedMap or None): map_clean camera
+        self._clean_busy = False  # its cleanup thread runs
+        self._clean_stop = threading.Event()  # stop(): the cleanup gives up at its next step
         self._cleaning, self._quiet_since, self._seen = False, 0.0, None  # §6.4 map request timing
         self._packs = []  # voice catalogue as of the last configs(): the select's options
         self._resend = False  # republish the select state after an install (EXTRAS §5.2 step 6)
@@ -143,6 +147,7 @@ class Discovery:
 
     async def stop(self):
         await self.commands.stop()
+        self._clean_stop.set()  # cancelling does not end a thread, and asyncio.run waits for it
         for t in [self._task, *self._tasks]:
             if t is not None:
                 t.cancel()
@@ -182,6 +187,32 @@ class Discovery:
         saved = self._map[1]
         return saved.map_id if saved is not None and self.cfg.select_saved_map_before_room_clean else None
 
+    def saved_clean(self):
+        """The cleaned SavedMap for the map_clean camera (reflection artefacts removed), or None. Built again only when
+        the saved map itself changes, in a thread and one at a time: the first tick after it takes the newest map, so
+        nothing queues. Until then the last cleaned picture stays, unless it is of another map."""
+        saved = self.saved()
+        if saved is None:
+            return None
+        if self._clean[0] is not saved and not self._clean_busy:
+            self._clean_busy = True
+            self._spawn(self._build_clean(self._map[0], saved))
+        clean = self._clean[1]
+        return clean if clean is not None and clean.map_id == saved.map_id else None
+
+    async def _build_clean(self, frame, saved):
+        """A cleanup fault leaves the cleaned camera offline and never disturbs the raw camera."""
+        clean = None
+        try:
+            _, image = mapimg.decode_cells(frame.pixels, saved.layout)
+            built = await asyncio.to_thread(mapimg.build_clean, saved, image, saved.updated_at, self._clean_stop)
+            clean = built[0] if built is not None else None
+        except Exception as e:  # robot data: a map the cleanup cannot handle must not stop discovery
+            log.warning("map cleanup not usable: %s", type(e).__name__)
+        finally:
+            self._clean_busy = False
+        self._clean = (saved, clean)
+
     def _map_tick(self, cleaning, now):
         """§6.4: one request on entering cleaning, another after MAP_SILENCE without a live frame while cleaning.
         Sent as the request_map command, so its 3 s limit and its one-waiting-request rule apply."""
@@ -212,7 +243,7 @@ class Discovery:
         return out
 
     def _built_in_suffixes(self):
-        return {*ent.SENSORS, *ent.BUTTONS, *ent.SELECTS, "vacuum", "auto_mount_mop", "problem", "map",
+        return {*ent.SENSORS, *ent.BUTTONS, *ent.SELECTS, "vacuum", "auto_mount_mop", "problem", "map", "map_clean",
                 "antiscalant", "reset_antiscalant", "voice_pack", "last_photo", "photo", *BUTTONS, *SENSORS}
 
     def _provider_name(self, p):
@@ -335,6 +366,9 @@ class Discovery:
             "payload_on": "on", "payload_off": "off", "json_attributes_topic": f"{base}/binary_sensor/problem/attributes"})
         add("camera", "map", {"name": "Current Map", "topic": f"{base}/camera/map/image",
                               "json_attributes_topic": f"{base}/camera/map/attributes"}, True)  # §6.6
+        if self.cfg.map_clean:  # mapclean.py
+            add("camera", "map_clean", {"name": "Current Map (cleaned)", "topic": f"{base}/camera/map_clean/image",
+                                        "json_attributes_topic": f"{base}/camera/map_clean/attributes"}, True)
         if self.photos is not None:  # photo_export.py
             add("image", "last_photo", {"name": "Last photo", "image_topic": f"{base}/image/last_photo/image",
                                         "content_type": "image/jpeg", "icon": "mdi:image-search",
@@ -414,6 +448,13 @@ class Discovery:
             if len(saved.png) <= IMAGE_MAX:  # the session's sent-dedupe publishes it again only when the bytes change
                 out[f"{base}/camera/map/image"] = saved.png
                 out[f"{base}/avail/map"] = b"online"
+        if self.cfg.map_clean:
+            out[f"{base}/avail/map_clean"] = b"offline"
+            clean = self.saved_clean()
+            if clean is not None and len(clean.png) <= IMAGE_MAX:
+                out[f"{base}/camera/map_clean/attributes"] = _json(mapimg.camera_attributes(clean, live, dock, task))
+                out[f"{base}/camera/map_clean/image"] = clean.png
+                out[f"{base}/avail/map_clean"] = b"online"
         return room, segments
 
     def _sensor_states(self, base, c, room, out):

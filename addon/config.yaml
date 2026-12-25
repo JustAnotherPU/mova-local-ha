@@ -63,6 +63,7 @@ options:
   synthetic_iframe: false
   select_saved_map_before_room_clean: false
   map_layout: ""
+  map_clean: false
   obstacle_photos: true
   photo_export: false
   photo_export_dir: "/media/mova/photos"
@@ -118,6 +119,7 @@ schema:
   synthetic_iframe: "bool"
   select_saved_map_before_room_clean: "bool"
   map_layout: "str?"
+  map_clean: "bool"
   obstacle_photos: "bool"
   photo_export: "bool"
   photo_export_dir: "str"

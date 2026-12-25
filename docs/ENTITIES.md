@@ -402,6 +402,7 @@ Attributes of `camera.<P>_map` (the page reads all of these) [observed keys]:
 - Published as an MQTT `camera` (not `image`: the page builds its URL from `camera.<P>_map`): `topic` = `<base>/camera/map/image`, raw PNG bytes, retained; `json_attributes_topic` = `<base>/camera/map/attributes`. Name `Current Map`. The entity state is `idle` instead of today's timestamp; the page falls back to `updated_at` [observed]. If HA shows a broken image with raw bytes, switch to `image_encoding: b64` (§12 Q1).
 - Size: a flat palette image of a home is a few tens of kB; cap at 1 MB and log if exceeded (`mqtt_codec.MAX_PACKET` is 2 MiB).
 - Until a saved map decodes: no image, no attributes, camera unavailable through `<base>/avail/map`.
+- `camera.<P>_map_clean` (name: Current Map (cleaned); `mapclean.py`; `all` set, only with the option `map_clean` on, off by default): the same saved map, scale, calibration and attributes, without the floor the lidar saw in mirrors and through windows, and with each room's box recomputed. Topics `<base>/camera/map_clean/image`, `.../attributes` and `<base>/avail/map_clean`. The cleanup runs in a thread, once per new saved map, so the picture follows `camera.<P>_map` by some seconds on a big map or a slow machine. Exclude it from HA's recorder too (§8 step 7).
 
 ## 7. Safety
 

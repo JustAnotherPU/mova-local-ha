@@ -71,6 +71,7 @@ class Config:
     synthetic_iframe: bool = _opt("bool", False)  # off until the pixel transcode is checked on a real robot
     select_saved_map_before_room_clean: bool = _opt("bool", False)
     map_layout: str = _opt("str?", "")  # ENTITIES §6.3: A, B or C; empty = picked from the saved map's tail
+    map_clean: bool = _opt("bool", False)  # mapclean.py: a second map camera without lidar reflections
     obstacle_photos: bool = _opt("bool", True)
     photo_export: bool = _opt("bool", False)  # photo_export.py: new photos to a folder and to HA entities
     photo_export_dir: str = _opt("str", "/media/mova/photos")

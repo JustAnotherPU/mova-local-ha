@@ -8,7 +8,7 @@ import binascii
 import json
 import struct
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 LAYOUTS = ("A", "B", "C")
 OUTSIDE, FLOOR, WALL = 0, 254, 255
@@ -294,6 +294,35 @@ def build(frame, layout=None, updated_at=None):
     return SavedMap(frame.map_id, layout, left, top, frame.grid_size, frame.width, frame.height, room, attr,
                     charger, render(image, frame.width, frame.height, colour, s), s,
                     calibration(left, top, frame.grid_size, frame.height, s), updated_at)
+
+
+def build_clean(saved, image, updated_at=None, stop=None):
+    """A tidied copy of `saved`: reflection artefacts (mirror smears, window funnels) removed and the
+    outline smoothed by mapclean, re-rendered to a PNG at the same scale/calibration, with each room's box recomputed
+    from the tidied floor. `image` is the second decode_cells layer for the same frame (walls as 255), which
+    mapclean needs. Returns (cleaned SavedMap, stats dict), or None if the cleanup leaves no floor. Takes seconds on a
+    big map, so discovery runs it in a thread; `stop` as in mapclean.clean_cells."""
+    from . import mapclean  # stdlib-only; imported lazily so a cleanup fault never blocks the raw camera
+    cells, core, stats = mapclean.clean_cells(saved.room, image, saved.width, saved.height, saved.grid, stop)
+    if not any(core):
+        return None
+    colour = {int(k): r["color_index"] for k, r in saved.rooms.items()}
+    boxes = bounds(cells, saved.width, saved.height)
+    left, top, g = saved.left, saved.top, saved.grid
+    rooms_out = {}
+    for sid, r in saved.rooms.items():
+        nr = dict(r)
+        b = boxes.get(int(sid))
+        if b is not None:
+            lx, ly = _label(cells, saved.width, int(sid), b)
+            nr["x0"], nr["y0"] = left + b[0] * g, top + b[1] * g
+            nr["x1"], nr["y1"] = left + b[2] * g + g, top + b[3] * g + g
+            nr["x"], nr["y"] = left + lx * g + g // 2, top + ly * g + g // 2
+        rooms_out[sid] = nr
+    png_bytes = render(cells, saved.width, saved.height, colour, saved.scale)
+    clean = replace(saved, png=png_bytes, room=cells, rooms=rooms_out,
+                    updated_at=updated_at or saved.updated_at)
+    return clean, stats
 
 
 def _pose(x, y, a, off=None):

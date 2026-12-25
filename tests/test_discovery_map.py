@@ -3,6 +3,8 @@ requests (§6.4), the map_layout option and the read-only /debug/mapprobe endpoi
 import asyncio
 import json
 import logging
+import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -335,4 +337,175 @@ def test_select_saved_map_before_room_clean(tmp_path, monkeypatch, map_id):
                 assert [(p["siid"], p["aiid"]) for _, p in robot.calls] == [(6, 2), (4, 1)]
         finally:
             await cmd.stop()
+    run(go())
+
+
+# camera.<P>_map_clean (mapclean.py, option map_clean)
+
+CLEAN = {k: f"{BASE}/{t}" for k, t in (("image", "camera/map_clean/image"), ("attrs", "camera/map_clean/attributes"),
+                                       ("avail", "avail/map_clean"))}
+BATTERY = f"{BASE}/sensor/battery_level/state"
+HOUSE = ["." * 46, *["." + "A" * 22 + "B" * 22 + "."] * 1, *[".A" + "a" * 20 + "AB" + "b" * 20 + "B."] * 20,
+         "." + "A" * 22 + "B" * 22 + ".", "." * 46]  # two walled rooms of 1 x 1 m
+
+
+def house_frame(map_id=3, **kw):
+    return make_frame(rows=HOUSE, width=46, height=len(HOUSE), map_id=map_id, **kw)
+
+
+class SlowCleanup:
+    """Stands in for mapimg.build_clean: runs the real one after `gate` opens, or gives up when told to stop."""
+
+    def __init__(self, monkeypatch):
+        self.gate, self.started, self.ended, self.stopped = threading.Event(), [], [], False
+        self.real = mapimg.build_clean
+        monkeypatch.setattr(mapimg, "build_clean", self)
+
+    def __call__(self, saved, image, updated_at=None, stop=None):
+        self.started.append(saved.map_id)
+        end = time.monotonic() + 5
+        while not self.gate.is_set() and time.monotonic() < end:
+            if stop is not None and stop.is_set():
+                self.stopped = True
+                break
+            time.sleep(0.01)
+        try:
+            return self.real(saved, image, updated_at, stop)
+        finally:
+            self.ended.append(saved.map_id)
+
+
+def test_clean_camera_off_by_default(tls_files, tmp_path, monkeypatch):
+    slow = SlowCleanup(monkeypatch)
+    save(tmp_path, house_frame())
+
+    async def go():
+        async with ha_ctx(tls_files, tmp_path, **SHADOW) as (ha, (app, c, aport, bport)):
+            await ha.until(lambda: ha.retained.get(AVAIL) == b"online")
+            await asyncio.sleep(0.2)
+            assert not any("map_clean" in p.topic for p in ha.pubs) and not slow.started
+    run(go())
+
+
+def test_clean_camera_published(tls_files, tmp_path):
+    save(tmp_path, house_frame())
+
+    async def go():
+        async with ha_ctx(tls_files, tmp_path, map_clean=True, **SHADOW) as (ha, (app, c, aport, bport)):
+            await ha.until(lambda: ha.retained.get(CLEAN["avail"]) == b"online")
+            cfg = by_entity(ha)[f"camera.{P}_shadow_map_clean"]
+            assert (cfg["topic"], cfg["json_attributes_topic"]) == (CLEAN["image"], CLEAN["attrs"])
+            raw, clean = json.loads(ha.retained[ATTRS]), json.loads(ha.retained[CLEAN["attrs"]])
+            assert clean["calibration_points"] == raw["calibration_points"] and set(clean["rooms"]) == set(raw["rooms"])
+            await asyncio.sleep(0.2)
+            assert len([p for p in ha.pubs if p.topic == CLEAN["image"]]) == 1  # built and sent once
+    run(go())
+
+
+def test_everything_else_goes_on_during_the_cleanup(tls_files, tmp_path, monkeypatch):
+    slow = SlowCleanup(monkeypatch)
+    save(tmp_path, house_frame())
+
+    async def go():
+        async with ha_ctx(tls_files, tmp_path, map_clean=True, **SHADOW) as (ha, (app, c, aport, bport)):
+            await ha.until(lambda: slow.started)
+            await push(c, ((3, 1), 64))
+            await ha.until(lambda: ha.retained.get(BATTERY) == b"64" and ha.retained.get(AVAIL) == b"online")
+            assert not slow.ended and ha.retained[CLEAN["avail"]] == b"offline"
+            slow.gate.set()
+            await ha.until(lambda: ha.retained[CLEAN["avail"]] == b"online")
+            assert slow.started == [3]
+    run(go())
+
+
+def test_newest_map_wins_and_nothing_queues(tls_files, tmp_path, monkeypatch):
+    slow = SlowCleanup(monkeypatch)
+    save(tmp_path, house_frame(3))
+
+    def raw_map():
+        return json.loads(ha_now.retained[ATTRS])["map_id"] if ATTRS in ha_now.retained else None
+    ha_now = None
+
+    async def go():
+        nonlocal ha_now
+        async with ha_ctx(tls_files, tmp_path, map_clean=True, **SHADOW) as (ha, (app, c, aport, bport)):
+            ha_now = ha
+            await ha.until(lambda: slow.started and raw_map() == 3)
+            for map_id in (40, 500):  # two more maps while the first is being cleaned
+                save(tmp_path, house_frame(map_id, tail={"n": "x" * map_id}))
+                await ha.until(lambda: raw_map() == map_id)
+            assert slow.started == [3]
+            slow.gate.set()
+            await ha.until(lambda: ha.retained[CLEAN["avail"]] == b"online")
+            assert slow.started == [3, 500]
+            # map 3's picture was ready first, but it is another map: never shown
+            assert {json.loads(p.payload)["map_id"] for p in ha.pubs if p.topic == CLEAN["attrs"]} == {500}
+    run(go())
+
+
+def test_last_cleaned_picture_stays_while_the_same_map_is_cleaned_again(tls_files, tmp_path, monkeypatch):
+    slow = SlowCleanup(monkeypatch)
+    slow.gate.set()
+    save(tmp_path, house_frame())
+
+    async def go():
+        async with ha_ctx(tls_files, tmp_path, map_clean=True, **SHADOW) as (ha, (app, c, aport, bport)):
+            await ha.until(lambda: ha.retained.get(CLEAN["avail"]) == b"online")
+            slow.gate.clear()
+            n = len(ha.pubs)
+            save(tmp_path, house_frame(tail={"seg_inf": {str(B_ID): {"type": 7, "index": 0}}}))
+            await ha.until(lambda: len(slow.started) == 2)
+            await asyncio.sleep(0.2)
+            assert not any(p.topic == CLEAN["avail"] for p in ha.pubs[n:])  # no flicker to unavailable
+            slow.gate.set()
+            await ha.until(lambda: json.loads(ha.retained[CLEAN["attrs"]])["rooms"][str(B_ID)]["name"] == "Balcony")
+    run(go())
+
+
+def test_cleanup_fault_only_takes_the_clean_camera_offline(tls_files, tmp_path, monkeypatch, caplog):
+    caplog.set_level(logging.WARNING, logger="mova_local.discovery")
+    real = mapimg.build_clean
+
+    def broken(saved, *a):
+        if saved.map_id == 3:
+            raise KeyError("x")
+        return real(saved, *a)
+    monkeypatch.setattr(mapimg, "build_clean", broken)
+    save(tmp_path, house_frame(3))
+
+    async def go():
+        async with ha_ctx(tls_files, tmp_path, map_clean=True, **SHADOW) as (ha, (app, c, aport, bport)):
+            await ha.until(lambda: ha.retained.get(AVAIL) == b"online" and caplog.records)
+            await asyncio.sleep(0.2)  # several ticks: not tried again for the same map
+            assert ha.retained[CLEAN["avail"]] == b"offline" and CLEAN["image"] not in ha.retained
+            save(tmp_path, house_frame(40, tail={"n": "x" * 40}))
+            await ha.until(lambda: ha.retained[CLEAN["avail"]] == b"online")  # the next map gets its chance
+    run(go())
+    assert [r.getMessage() for r in caplog.records] == ["map cleanup not usable: KeyError"]
+
+
+def test_stopping_the_addon_ends_the_cleanup(tls_files, tmp_path, monkeypatch, caplog):
+    caplog.set_level(logging.WARNING, logger="mova_local.discovery")
+    slow = SlowCleanup(monkeypatch)
+    save(tmp_path, house_frame())
+
+    async def go():
+        async with ha_ctx(tls_files, tmp_path, map_clean=True, **SHADOW) as (ha, ctx):
+            await ha.until(lambda: slow.started)
+    run(go())  # asyncio.run waits for the thread
+    assert slow.stopped and slow.ended == [3] and not caplog.records
+
+
+def test_clean_camera_goes_when_the_option_is_turned_off(tls_files, tmp_path):
+    save(tmp_path, house_frame())
+    config = f"{PREFIX}/camera/mova_local_{DID}_shadow_map_clean/config"
+
+    async def go():
+        async with ha_ctx(tls_files, tmp_path, map_clean=True, **SHADOW) as (ha, ctx):
+            await ha.until(lambda: config in ha.retained)
+        async with ha_ctx(tls_files, tmp_path, **SHADOW) as (ha2, (app, c, aport, bport)):
+            app.robot.polled = True  # E11 waits for the first full read
+            await ha2.until(lambda: any(p.payload == b"" for p in ha2.pubs))
+            assert {p.topic for p in ha2.pubs if p.payload == b""} == {config}
+            await ha2.until(lambda: ha2.retained.get(AVAIL) == b"online")
     run(go())
