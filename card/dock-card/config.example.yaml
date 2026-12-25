@@ -1,10 +1,11 @@
 # Example mova-dock-card config. The floor plan below is an invented apartment, not a real home.
 # Replace `plan` with the output of ../export_plan.py for your own robot (see ../README.md, "Floor plan").
 # Every key is in README.md. Optional keys, commented out:
-# name: Rosie
+# name: Robot
 # room_names: {"6": "Study"}
 # label_points: {"6": [7300, 6500]}
 # height: 800px
+# map_editor: /app/8b8803c5_mova_local
 type: custom:mova-dock-card
 entity_prefix: mova_v50
 theme: auto

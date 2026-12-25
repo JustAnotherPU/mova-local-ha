@@ -1,6 +1,6 @@
 // mova-dock-card: one screen for a robot run by the MOVA Local add-on, built around a drawing of the dock.
 // No build step. The font file sits next to this one. Config keys: README.md in this folder.
-const VERSION = "0.1.0";
+const VERSION = "0.2.0";
 const FONT = new URL("./AtkinsonHyperlegibleNext.woff2", import.meta.url).href;
 
 const BAD = new Set(["unavailable", "unknown", "", undefined, null]);
@@ -62,6 +62,48 @@ function robot(home, mops) {
 }
 const dockSvg = (k, home, fx) => `<svg viewBox="0 0 176 216" aria-hidden="true"><path d="M5 204V18Q5 2 21 2H155Q171 2 171 18V204Z" fill="var(--shell)" stroke="var(--wall)" stroke-width="2"/>${part("dirty", 27, 20, 56, 46, k.dirty)}${part("clean", 93, 20, 56, 46, k.clean)}<rect x="11" y="79" width="154" height="62" rx="9" fill="#D2BC95" stroke="#A98F62" stroke-width="1.5"/>${part("soap", 16, 84, 46, 52, k.soap)}${part("bag", 67, 84, 93, 52, k.bag)}<path d="M11 204V154Q11 147 18 147H158Q165 147 165 154V204Z" fill="#22363F"/>${FX[fx] || ""}<path d="M7 203H169L175 214H1Z" fill="var(--wall)"/>${robot(home, k.mops)}</svg>`;
 
+// ---------- floors, rugs and furniture ----------
+const n1 = (v) => v.toFixed(1);
+const outline = (px) => `M${px.map((p) => p.map(n1).join()).join("L")}Z`;
+const inside = (g, x, y) => g.reduce((r, [ax, ay], i) => { const [bx, by] = g[(i + 1) % g.length]; return ay > y !== by > y && x < ax + (y - ay) * (bx - ax) / (by - ay) ? !r : r; }, false);
+const slab = (x, y, w, h, r) => `<rect x="${n1(x)}" y="${n1(y)}" width="${n1(Math.max(0, w))}" height="${n1(Math.max(0, h))}" rx="${n1(Math.max(0, Math.min(r, w / 2, h / 2)))}"/>`;
+const oval = (y, rx, ry) => `<ellipse cy="${n1(y)}" rx="${n1(rx)}" ry="${n1(ry)}"/>`;
+// Plank or tile lines across the box a, b, c, d in px. Planks run along the first axis, or the second when across is true.
+function floorLines(wood, across, [a, b, c, d], s) {
+  const q = wood ? Math.max(6, 190 * s) : Math.max(9, 420 * s), [u0, u1, v0, v1] = across ? [b, d, a, c] : [a, c, b, d];
+  const line = (u, v, u2, v2) => (across ? `M${n1(v)} ${n1(u)}L${n1(v2)} ${n1(u2)}` : `M${n1(u)} ${n1(v)}L${n1(u2)} ${n1(v2)}`);
+  let o = "", i = 0;
+  for (let v = v0 + q; v < v1 + q; v += q, i++) {
+    o += line(u0, v, u1, v);
+    if (wood) for (let u = u0 + q * [2.2, 5.4, 3.7, 7][i % 4]; u < u1; u += q * 8) o += line(u, v - q, u, v); // the ends of the planks
+  }
+  if (!wood) for (let u = u0 + q; u < u1; u += q) o += line(u, v0, u, v1);
+  return o;
+}
+// One piece of furniture, L wide and D deep, centred on 0,0 with its back at the top. Types are the add-on's; an unknown one is a plain box.
+function piece(t, L, D) {
+  const x = -L / 2, y = -D / 2, box = slab(x, y, L, D, 3), bar = (d) => `<path d="${d}"/>`, each = (n, fn) => Array.from({ length: n }, (_, i) => fn(i)).join("");
+  if (t === 1 || t === 2) { const g = L * .07, w = (L - g * (t + 1)) / t; return box + each(t, (i) => slab(x + g + i * (w + g), y + D * .06, w, D * .17, 3)) + bar(`M${n1(x)} ${n1(y + D * .32)}H${n1(-x)}`); } // beds
+  if (t >= 3 && t <= 5) { const n = t - 2, a = Math.min(L * .16, D * .22), b = y + D * .26, w = (L - 2 * a) / n; return box + bar(`M${n1(x + a)} ${n1(-y)}V${n1(b)}H${n1(-x - a)}V${n1(-y)}`) + each(n - 1, (i) => bar(`M${n1(x + a + (i + 1) * w)} ${n1(b)}V${n1(-y)}`)); } // armchair, sofas
+  if (t === 6) { const c = Math.min(L, D) * .2, tw = L - c * 1.4, th = D - c * 1.4, n = tw > th * 1.2 ? 3 : 2; return each(n, (i) => { const cx = x + c * .7 + tw * (i + .5) / n - c * .8; return slab(cx, y, c * 1.6, c * 1.4, 2) + slab(cx, -y - c * 1.4, c * 1.6, c * 1.4, 2); }) + slab(x + c * .7, y + c * .7, tw, th, 3); } // dining table and chairs
+  if (t === 8 || t === 12) return oval(0, L / 2, D / 2); // round table, food bowl
+  if (t === 9) return slab(x + L * .08, y, L * .84, D * .3, 2) + oval(y + D * .65, L * .36, D * .35); // toilet
+  if (t === 18) return box + bar(`M${n1(x + L * .14)} ${n1(y + D * .4)}H${n1(-x - L * .14)}`); // TV cabinet
+  return box;
+}
+// The robot traces a rug in 5 cm steps. One that nearly fills its box becomes the box; another loses its small corners.
+function rugShape(p) {
+  const X = p.map((q) => q[0]), Y = p.map((q) => q[1]), [a, b, c, d] = [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)];
+  const area = Math.abs(p.reduce((t, q, i) => { const n = p[(i + 1) % p.length]; return t + q[0] * n[1] - n[0] * q[1]; }, 0)) / 2;
+  if (area > .68 * (c - a) * (d - b)) return [[a, b], [c, b], [c, d], [a, d]];
+  const thin = (l) => { // keep a corner only if it is 13 cm or more off the straight line
+    const [p0, p1] = [l[0], l[l.length - 1]], w = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]); let far = 0, k = 0;
+    l.forEach((q, i) => { const e = w ? Math.abs((p1[0] - p0[0]) * (p0[1] - q[1]) - (p0[0] - q[0]) * (p1[1] - p0[1])) / w : Math.hypot(q[0] - p0[0], q[1] - p0[1]); if (e > far) { far = e; k = i; } });
+    return far > 130 ? [...thin(l.slice(0, k + 1)).slice(0, -1), ...thin(l.slice(k))] : [p0, p1];
+  }, h = p.length >> 1;
+  return [...thin(p.slice(0, h + 1)).slice(0, -1), ...thin([...p.slice(h), p[0]]).slice(0, -1)];
+}
+
 // ---------- icons ----------
 const stroke = (d, w = 18, h = w) => `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const CHEV = stroke("M2 2l6 6-6 6", 10, 16);
@@ -72,10 +114,10 @@ const PAD = { f: ["Forward", "M14 23V5M6 13l8-8 8 8", 0, 200], l: ["Turn left", 
 
 const STYLE = `
 :host{display:block;height:100%}
-.app{--bg:#E4EAEC;--panel:#F8FBFB;--ink:#15282F;--mute:#4C626A;--line:#A9B9BF;--wall:#5E757E;--shell:#FBFDFD;--acc:#0A5C94;--on:#fff;--soft:#BFDCEF;--warn:#A84300;--gold:#D2BC95;
+.app{--bg:#E4EAEC;--panel:#F8FBFB;--ink:#15282F;--mute:#4C626A;--line:#A9B9BF;--wall:#5E757E;--shell:#FBFDFD;--acc:#0A5C94;--on:#fff;--soft:#BFDCEF;--warn:#A84300;--gold:#D2BC95;--wood:#F1E6D2;--tile:#E9F0F2;--item:#FBFDFD;--fur:#8A7F6C;--plank:#DDCDB2;--grout:#CCD9DE;--sline:#A9CCE3;--sfur:#6F97B0;
  color-scheme:light;position:relative;box-sizing:border-box;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:400 16px/1.35 "Atkinson Hyperlegible Next",system-ui,sans-serif;-webkit-tap-highlight-color:transparent;
  display:flex;flex-direction:column;gap:10px;padding:14px max(16px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
-.app.dark{--bg:#16252C;--panel:#22363F;--ink:#EAF2F4;--mute:#A9BDC4;--line:#48616B;--wall:#7D96A0;--shell:#D5DFE2;--acc:#86C7F0;--on:#0C2331;--soft:#2A5B7A;--warn:#FFA366;--gold:#B7A177;color-scheme:dark}
+.app.dark{--bg:#16252C;--panel:#22363F;--ink:#EAF2F4;--mute:#A9BDC4;--line:#48616B;--wall:#7D96A0;--shell:#D5DFE2;--acc:#86C7F0;--on:#0C2331;--soft:#2A5B7A;--warn:#FFA366;--gold:#B7A177;--wood:#3A3A33;--tile:#263C46;--item:#2D444E;--fur:#9A9483;--plank:#4B4A40;--grout:#36505B;--sline:#3A6D8D;--sfur:#7FAAC4;color-scheme:dark}
 *{box-sizing:border-box;margin:0}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation}
 button:disabled{cursor:default}
@@ -94,11 +136,16 @@ h1{font-size:25px;line-height:1.12;font-weight:700;letter-spacing:-.01em;text-wr
 .map.zone{touch-action:none;cursor:crosshair}.map.zone .rm{pointer-events:none}
 .map p{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--mute);padding:20px}
 .rm[data-a]{cursor:pointer}
-.rm path{fill:var(--panel);stroke:var(--wall);stroke-width:2.5;stroke-linejoin:round}
-.rm text{fill:var(--ink);font-weight:550;text-anchor:middle;pointer-events:none}
-.rm.sel path,.rm.done path{fill:var(--soft)}.rm.now path{fill:url(#hatch)}
-.rm path.tick{fill:none;stroke:var(--on);stroke-width:2.2;stroke-linecap:round}.dot{fill:var(--acc)}
-.rm:focus{outline:none}.rm:focus-visible path:first-child{stroke:var(--acc);stroke-width:5}
+.rm{--floor:var(--panel)}.rm.wood{--floor:var(--wood);--grain:var(--plank)}.rm.tile{--floor:var(--tile);--grain:var(--grout)}
+.rm.sel,.rm.done{--floor:var(--soft);--grain:var(--sline);--fur:var(--sfur)}.rm.now{--floor:var(--panel)}
+.wall{fill:var(--floor)}.edge{fill:none;stroke:var(--wall);stroke-width:2.5;stroke-linejoin:round;pointer-events:none}.now .wall{fill:url(#hatch)}
+.grain{fill:none;stroke:var(--grain)}.now .grain{display:none}
+.rug{fill:url(#rug);stroke:var(--fur);stroke-width:1.2;stroke-dasharray:1.5 3;stroke-linecap:round;stroke-linejoin:round}
+.fur{fill:var(--item);stroke:var(--fur);stroke-width:1.2;stroke-linejoin:round}.fur path{fill:none}
+.gap{stroke:var(--panel);stroke-width:3.6}.jamb{stroke:var(--wall);stroke-width:2.5;stroke-linecap:round}
+.rm text{fill:var(--ink);font-weight:550;text-anchor:middle;pointer-events:none;paint-order:stroke;stroke:var(--floor);stroke-width:4;stroke-linejoin:round}
+.tick{fill:none;stroke:var(--on);stroke-width:2.2;stroke-linecap:round}.dot{fill:var(--acc)}
+.rm:focus{outline:none}.rm:focus-visible .edge{stroke:var(--acc);stroke-width:5}
 .box{fill:var(--acc);fill-opacity:.22;stroke:var(--acc);stroke-width:2.5}
 .how{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:4px 2px;text-align:left;border-top:1px solid var(--line)}
 .how span{flex:1}.how strong{font-weight:600}.how small{display:block;font-size:14px;color:var(--mute)}
@@ -159,12 +206,13 @@ class MovaDockCard extends HTMLElement {
     };
     Object.entries(PARTS).forEach(([k, [, s]]) => { this._e[k] = id("sensor", s); });
     CARE.forEach(([k]) => { this._e[k] = id("sensor", `${k}_left`); this._e[k + "_h"] = id("sensor", `${k}_time_left`); });
-    const names = config.room_names || {}, plan = config.plan, area = (b) => (b[2] - b[0]) * (b[3] - b[1]);
+    const names = config.room_names || {}, plan = config.plan, area = (b) => (b[2] - b[0]) * (b[3] - b[1]), hide = (config.hide_furniture || []).map(Number);
     this._rooms = plan && Array.isArray(plan.rooms) ? plan.rooms.map((r) => {
       const xs = r.poly.map((p) => p[0]), ys = r.poly.map((p) => p[1]), at = (config.label_points || {})[r.id] || r.label;
-      return { id: +r.id, name: names[r.id] || String(r.name ?? "").trim() || `Room ${r.id}`, poly: r.poly, at, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+      return { id: +r.id, name: names[r.id] || String(r.name ?? "").trim() || `Room ${r.id}`, poly: r.poly, at, wood: [1, 3, 4].includes(+r.material), tile: +r.material === 2, across: +r.direction === 90, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
     }).sort((a, b) => area(b.box) - area(a.box)) : [];
     this._b = [0, 1].map((i) => Math.min(...this._rooms.map((r) => r.box[i]))).concat([2, 3].map((i) => Math.max(...this._rooms.map((r) => r.box[i]))));
+    this._items = ((plan && plan.furniture) || []).filter((q) => !hide.includes(+q.id)); this._rugs = ((plan && plan.rugs) || []).filter((q) => q.length > 2).map(rugShape); this._doors = (plan && plan.doors) || [];
     this._sel = [];
     if (this._root) this._fit();
   }
@@ -392,30 +440,56 @@ class MovaDockCard extends HTMLElement {
     if (!this._rooms.length) return this._set(el, "<p>Add your floor plan as plan: in this card’s settings. The README shows how.</p>");
     const ids = (a) => a.map(Number).sort((x, y) => x - y).join(), rooms = this.attr("map", "rooms"), mid = this.attr("map", "map_id");
     if ((mid != null && String(mid) !== String(this._cfg.plan.map_id)) || (rooms && typeof rooms === "object" && ids(Object.keys(rooms)) !== ids(this._rooms.map((r) => r.id)))) return this._set(el, `<p>${esc(this.robotName)}’s map has changed. Export the plan again (see the README) to choose rooms here.</p>`);
-    const [x0, y0, x1, y1] = this._b, m = 12, s = Math.min((W - m) / (x1 - x0), (H - m) / (y1 - y0)), ox = (W - (x1 - x0) * s) / 2, oy = (H - (y1 - y0) * s) / 2;
-    this._P = (x, y) => [ox + (x - x0) * s, oy + (y1 - y) * s]; this._U = (px, py) => [(px - ox) / s + x0, y1 - (py - oy) / s];
-    const P = this._P, live = this._live(), off = live || this._zoning || !this.online, F = this._big ? 17 : 13, LH = F * 1.16, f = (v) => v.toFixed(1);
-    let o = `<svg width="${W}" height="${H}" role="group" aria-label="Rooms"><defs><pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="var(--panel)"/><rect width="3.5" height="8" fill="var(--soft)"/></pattern></defs>`;
-    const ch = this._cfg.plan.charger, turn = ((ch && ch.a) || 0) * Math.PI / 180, pos = this.attr("map", "vacuum_position"), c = ch && P(ch.x, ch.y), at = !this.online ? null : this._home ? c && [c[0] + 4 * Math.cos(turn), c[1] - 4 * Math.sin(turn)] : pos && Number.isFinite(+pos.x) ? P(+pos.x, +pos.y) : null;
+    const [x0, y0, x1, y1] = this._b, m = 12, bw = x1 - x0, bh = y1 - y0, fit = (w, h) => Math.min((W - m) / w, (H - m) / h);
+    const rot = this._rot = fit(bh, bw) > fit(bw, bh) * 1.05, s = rot ? fit(bh, bw) : fit(bw, bh), ox = (W - (rot ? bh : bw) * s) / 2, oy = (H - (rot ? bw : bh) * s) / 2; // a wide plan on a phone gets a quarter turn to the left
+    this._P = (x, y) => (rot ? [ox + (y1 - y) * s, oy + (x1 - x) * s] : [ox + (x - x0) * s, oy + (y1 - y) * s]);
+    this._U = (px, py) => (rot ? [x1 - (py - oy) / s, y1 - (px - ox) / s] : [(px - ox) / s + x0, y1 - (py - oy) / s]);
+    const P = this._P, B = (b) => { const [p, q] = [P(b[0], b[1]), P(b[2], b[3])]; return [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])]; }; // B: a box in map mm as left, top, right, bottom in px
+    const live = this._live(), off = live || this._zoning || !this.online, F = this._big ? 17 : 13, LH = F * 1.16, f = n1;
+    const items = this._items.map((q) => ({ q, b: B([q.x - q.w / 2, q.y - q.h / 2, q.x + q.w / 2, q.y + q.h / 2]) }));
+    const rugs = this._rugs.map((g) => `<path class="rug" d="${outline(g.map((p) => P(...p)))}"/>`).join("");
+    let o = `<svg width="${W}" height="${H}" role="group" aria-label="Rooms"><defs><pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="var(--panel)"/><rect width="3.5" height="8" fill="var(--soft)"/></pattern><pattern id="rug" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><circle cx="2.5" cy="2.5" r=".8" fill="var(--fur)"/></pattern></defs>`;
+    const ch = this._cfg.plan.charger, deg = ((ch && ch.a) || 0) + (rot ? 90 : 0), turn = deg * Math.PI / 180, pos = this.attr("map", "vacuum_position"), c = ch && P(ch.x, ch.y), at = !this.online ? null : this._home ? c && [c[0] + 4 * Math.cos(turn), c[1] - 4 * Math.sin(turn)] : pos && Number.isFinite(+pos.x) ? P(+pos.x, +pos.y) : null;
     ruler.font = `650 ${F}px "Atkinson Hyperlegible Next", system-ui, sans-serif`;
     const wide = (a) => Math.max(...a.map((t) => ruler.measureText(t).width));
     for (const r of this._rooms) {
-      const done = live && !!this._done && this._done.includes(r.id), now = this._now === r.id, sel = this._sel.includes(r.id), mark = done || sel, px = r.poly.map((p) => P(p[0], p[1]));
+      const done = live && !!this._done && this._done.includes(r.id), now = this._now === r.id, sel = this._sel.includes(r.id), mark = done || sel, px = r.poly.map((p) => P(p[0], p[1])), b = B(r.box);
       let [lx, ly] = P(...(r.at || [(r.box[0] + r.box[2]) / 2, (r.box[1] + r.box[3]) / 2]));
-      const rw = (r.box[2] - r.box[0]) * s, rh = (r.box[3] - r.box[1]) * s, tight = rw < F * 4.6 || rh < F * 4.6;
+      const rw = b[2] - b[0], rh = b[3] - b[1], tight = rw < F * 4.6 || rh < F * 4.6;
       const lines = wide([r.name]) > rw - 8 && !/ \d$/.test(r.name) ? r.name.split(" ") : [r.name], up = (lines.length - 1) * LH / 2, w = wide(lines), turned = w > rw - 6 && rh > rw, row = mark && tight && !turned && rw > w + 40; // row: the tick goes beside the name
-      if (turned) { [lx, ly] = P((r.box[0] + r.box[2]) / 2, (r.box[1] + r.box[3]) / 2); }
-      else { const [a, b] = span(px, lx, ly); if (b - a < w + 10) lx = (a + b) / 2; else if (Number.isFinite(b - a)) lx = Math.max(a + w / 2 + 5, Math.min(b - w / 2 - 5, lx)); } // clear of the walls
-      if (at && !turned && !mark && Math.abs(at[0] - lx) < w / 2 + 13 && Math.abs(at[1] - ly) < up + F / 2 + 13) { const d = up + F / 2 + 17; ly = at[1] + (at[1] + d + up + F / 2 < P(0, r.box[1])[1] ? d : -d); } // clear of the robot
-      o += `<g class="rm${sel ? " sel" : ""}${done ? " done" : ""}${now ? " now" : ""}"${off ? "" : ` tabindex="0" role="checkbox" aria-checked="${sel}" data-a="room" data-v="${r.id}"`} aria-label="${esc(r.name)}"><path d="M${px.map((p) => p.map(f).join()).join("L")}Z"/>`;
+      if (turned) { lx = (b[0] + b[2]) / 2; ly = (b[1] + b[3]) / 2; }
+      else {
+        const [l, e] = span(px, lx, ly); if (e - l < w + 10) lx = (l + e) / 2; else if (Number.isFinite(e - l)) lx = Math.max(l + w / 2 + 5, Math.min(e - w / 2 - 5, lx)); // clear of the walls
+        if (at && !mark && Math.abs(at[0] - lx) < w / 2 + 13 && Math.abs(at[1] - ly) < up + F / 2 + 13) { const d = up + F / 2 + 17; ly = at[1] + (at[1] + d + up + F / 2 < b[3] ? d : -d); } // clear of the robot
+        [lx, ly] = this._place([lx, ly], w / 2 + 3 + (row ? 12 : 0), up + F * .6 + (mark && !tight ? 12 : 0), px, b, items, at);
+      }
+      const things = items.filter(({ q }) => inside(r.poly, q.x, q.y)).map(({ q }) => { const a = +q.angle || 0, side = a % 180 !== 0, [p, h] = side ? [q.h, q.w] : [q.w, q.h]; return `<g class="fur" transform="translate(${P(q.x, q.y).map(f)}) rotate(${a - (rot ? 90 : 0)})">${piece(+q.type || (/dining/i.test(q.name) ? 6 : 0), p * s, h * s)}</g>`; }).join("");
+      const grain = r.wood || r.tile ? `<path class="grain" d="${floorLines(r.wood, r.across !== rot, b, s)}"/>` : "";
+      o += `<g class="rm${r.wood ? " wood" : r.tile ? " tile" : ""}${sel ? " sel" : ""}${done ? " done" : ""}${now ? " now" : ""}"${off ? "" : ` tabindex="0" role="checkbox" aria-checked="${sel}" data-a="room" data-v="${r.id}"`} aria-label="${esc(r.name)}"><path class="wall" d="${outline(px)}"/>`;
+      if (grain || rugs) o += `<clipPath id="r${r.id}"><path d="${outline(px)}"/></clipPath><g clip-path="url(#r${r.id})">${grain}${rugs}</g>`;
+      o += `<path class="edge" d="${outline(px)}"/>${things}`;
       if (!mark || !tight || row) o += lines.map((t, i) => `<text font-size="${F}" x="${f(lx + (row ? 12 : 0))}" y="${f(ly + F * .35 - up + i * LH + (mark && !row ? 12 : 0))}"${turned ? ` transform="rotate(-90 ${f(lx)} ${f(ly)})"` : ""}>${esc(t)}</text>`).join("");
       if (mark) { const cx = lx - (row ? w / 2 + 2 : 0), cy = ly - (tight ? 0 : up + 8); o += `<circle class="dot" cx="${f(cx)}" cy="${f(cy)}" r="9"/><path class="tick" transform="translate(${f(cx - 7)} ${f(cy - 7)})" d="${TICK}"/>`; }
       o += "</g>";
     }
-    if (c) o += `<g transform="translate(${c.map(f)}) rotate(${-(ch.a || 0)})"><rect x="-6" y="-10" width="12" height="20" rx="3" fill="var(--gold)" stroke="var(--wall)" stroke-width="2"/></g>`;
+    for (const d of this._doors) { // an opening in the wall, with a short line at each end
+      const [p, q] = [P(d[0], d[1]), P(d[2], d[3])], up = Math.abs(p[0] - q[0]) < 1;
+      o += `<path class="gap" d="M${p.map(f)}L${q.map(f)}"/>` + [p, q].map(([x, y]) => `<path class="jamb" d="${up ? `M${f(x - 3)} ${f(y)}h6` : `M${f(x)} ${f(y - 3)}v6`}"/>`).join("");
+    }
+    if (c) o += `<g transform="translate(${c.map(f)}) rotate(${-deg})"><rect x="-6" y="-10" width="12" height="20" rx="3" fill="var(--gold)" stroke="var(--wall)" stroke-width="2"/></g>`;
     if (at) o += `<g transform="translate(${at.map(f)})"><circle r="11" fill="#FBFDFD" stroke="#15282F" stroke-width="2.5"/><circle r="4" fill="#CDB68E" stroke="#15282F" stroke-width="1.5"/></g>`;
-    if (this._zoning && this._zone) { const [a, b] = [P(this._zone[0], this._zone[3]), P(this._zone[2], this._zone[1])]; o += `<rect class="box" x="${f(a[0])}" y="${f(a[1])}" width="${f(b[0] - a[0])}" height="${f(b[1] - a[1])}"/>`; }
+    if (this._zoning && this._zone) { const z = B(this._zone); o += `<rect class="box" x="${f(z[0])}" y="${f(z[1])}" width="${f(z[2] - z[0])}" height="${f(z[3] - z[1])}"/>`; }
     this._set(el, o + "</svg>");
+  }
+  // The spot for a room's name nearest to where it should be, off the furniture and the robot. hw and hh are half its size.
+  _place([x0, y0], hw, hh, px, b, items, at) {
+    const over = (x, y) => items.reduce((t, { b: q }) => t + Math.max(0, Math.min(x + hw, q[2]) - Math.max(x - hw, q[0])) * Math.max(0, Math.min(y + hh, q[3]) - Math.max(y - hh, q[1])), 0) * 3 + (at && Math.abs(at[0] - x) < hw + 11 && Math.abs(at[1] - y) < hh + 11 ? 4000 : 0);
+    let best = [over(x0, y0), x0, y0]; if (!best[0]) return [x0, y0];
+    for (let x = b[0] + hw + 3; x <= b[2] - hw - 3; x += 4) for (let y = b[1] + hh + 4; y <= b[3] - hh - 4; y += 4) {
+      const far = Math.hypot(x - x0, y - y0); if (far >= best[0]) continue;
+      const cost = far + over(x, y); if (cost < best[0] && [[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([i, j]) => inside(px, x + i * hw, y + j * hh))) best = [cost, x, y];
+    }
+    return best.slice(1);
   }
   _bindZone(el) {
     const at = (ev) => { const r = el.getBoundingClientRect(), [x, y] = this._U(ev.clientX - r.left, ev.clientY - r.top), [a, b, c, d] = this._b; return [Math.max(a, Math.min(c, x)), Math.max(b, Math.min(d, y))]; };
@@ -440,12 +514,19 @@ class MovaDockCard extends HTMLElement {
     if (a === "area") { this.$("dialog").close(); this._sel = []; this._zone = null; this._zoning = true; return this._update(); }
     if (a === "zone") { if (this._zone && this._cmd("zone", "clean_zone", { zones: [this._zone] })) { this._zoning = false; this._zone = null; this._update(); } return; }
     if (a === "unzone") { this._zoning = false; this._zone = null; return this._update(); }
+    if (a === "edit") return this._leave(this._cfg.map_editor);
     if (a === "mode") return this._setMode(v);
     if (a === "suction") return this.call("suction", "select", "select_option", { option: v }, "suction");
     if (a === "press") return this.call(v, "button", "press", {}, v);
     if (a === "dnd") return this.call("dnd", "switch", this.sv("dnd") === "on" ? "turn_off" : "turn_on", {}, "dnd");
     if (a === "run") { if (this._cmd("run" + v, "start_shortcut", { id: +v })) this.$("dialog").close(); return; }
     if (a === "find" && this.call("find", "vacuum", "locate")) { this._found = true; clearTimeout(this._foundT); this._foundT = setTimeout(() => { this._found = false; this._update(); }, 6000); this._update(); }
+  }
+
+  _leave(to) { // a page of Home Assistant opens in place, any other address in a new tab
+    this.$("dialog").close();
+    if (/^https?:/.test(to)) window.open(to, "_blank", "noopener");
+    else { history.pushState(null, "", to); window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } })); }
   }
 
   // ---------- sheets ----------
@@ -475,7 +556,8 @@ class MovaDockCard extends HTMLElement {
     const go = (v, n) => `<button class="row" data-a="sheet" data-v="${v}"><span>${n}</span>${CHEV}</button>`, name = esc(this.robotName);
     return ["More", list.map((s) => `<button class="row" data-a="run" data-v="${+s.id}"${off}><span>${esc(s.name || `Shortcut ${s.id}`)}</span></button>`).join("")
       + `<button class="row" data-a="area"${busy || !this._rooms.length ? " disabled" : off}><span>Clean an area</span></button><button class="row" data-a="find"${off}><span>${this._found ? `Listen for ${name}` : `Find ${name}`}</span></button>`
-      + go("drive", `Drive ${name}`) + go("sound", "Sound and quiet hours") + go("care", "Parts and upkeep")];
+      + go("drive", `Drive ${name}`) + go("sound", "Sound and quiet hours") + go("care", "Parts and upkeep")
+      + (/^(https?:\/\/|\/(?!\/))/.test(this._cfg.map_editor) ? `<button class="row" data-a="edit"><span>Edit map<small>Opens MOVA Local</small></span>${CHEV}</button>` : "")];
   }
   _s_care() { return ["Parts and upkeep", this._soonest().map((c) => this._careRow(c)).join("")]; }
   _s_sound() {
