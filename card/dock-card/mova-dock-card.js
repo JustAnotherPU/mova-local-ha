@@ -494,7 +494,8 @@ class MovaDockCard extends HTMLElement {
   _place([x0, y0], hw, hh, px, b, items, at) {
     const over = (x, y) => items.reduce((t, { b: q }) => t + Math.max(0, Math.min(x + hw, q[2]) - Math.max(x - hw, q[0])) * Math.max(0, Math.min(y + hh, q[3]) - Math.max(y - hh, q[1])), 0) * 3 + (at && Math.abs(at[0] - x) < hw + 11 && Math.abs(at[1] - y) < hh + 11 ? 4000 : 0);
     let best = [over(x0, y0), x0, y0]; if (!best[0]) return [x0, y0];
-    for (let x = b[0] + hw + 3; x <= b[2] - hw - 3; x += 4) for (let y = b[1] + hh + 4; y <= b[3] - hh - 4; y += 4) {
+    const mid = (b[0] + b[2]) / 2; // tried even when the name only just fits
+    for (let x = Math.min(mid, b[0] + hw + 3); x <= Math.max(mid, b[2] - hw - 3); x += 4) for (let y = b[1] + hh + 4; y <= b[3] - hh - 4; y += 4) {
       const far = Math.hypot(x - x0, y - y0); if (far >= best[0]) continue;
       const cost = far + over(x, y); if (cost < best[0] && [[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([i, j]) => inside(px, x + i * hw, y + j * hh))) best = [cost, x, y];
     }
