@@ -45,3 +45,12 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Atkinson Hyperlegible Next
+
+Source: https://github.com/googlefonts/atkinson-hyperlegible-next
+
+`card/dock-card/AtkinsonHyperlegibleNext.woff2` is the Latin subset published by Google Fonts, unmodified.
+
+Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors. SIL Open Font License 1.1, full text in
+`card/dock-card/OFL.txt`.

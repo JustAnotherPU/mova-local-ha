@@ -172,7 +172,7 @@ Dreame robots need `vendor: dreame` and `broker_port: 19973` ([docs/DOCKER.md](d
 <details>
 <summary><b>Where is the dashboard card from the screenshots?</b></summary>
 
-In [card/](card/README.md), with install steps and a script that exports your own floor plan from the add-on. It works with any robot the add-on runs, MOVA or Dreame; the station picture is the MOVA V50's. The add-on also works with any other Home Assistant card.
+In [card/](card/README.md), with install steps and a script that exports your own floor plan from the add-on. It works with any robot the add-on runs, MOVA or Dreame; the station picture is the MOVA V50's. [card/dock-card/](card/dock-card/README.md) is a second, simpler card that uses the same entities and floor plan. The add-on also works with any other Home Assistant card.
 </details>
 
 <details>
