@@ -4,6 +4,8 @@ A Lovelace card for a robot run by this add-on: the station with the robot docke
 
 It reads the entities the add-on publishes (`<domain>.<entity_prefix>_<suffix>`), so it works with the `entity_prefix` of any robot the add-on runs, MOVA or Dreame. The station picture is the MOVA V50's whatever the model.
 
+For a simpler card on one screen, built around a drawing of the dock, see [dock-card/](dock-card/README.md).
+
 ## Install
 
 1. Copy this `card/` folder to `/config/www/mova-glass/`. The card loads `station.png` from the folder it is served from, so keep the two files together.
