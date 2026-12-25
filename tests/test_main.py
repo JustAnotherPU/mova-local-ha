@@ -606,6 +606,18 @@ def test_start_hub_passes_bind_host_and_the_gateway_port(monkeypatch):
     assert (seen["cfg"].bind_ip, seen["cfg"].gateway_port) == ("", 80)
 
 
+def test_start_hub_takes_a_short_secret_only_with_the_option(monkeypatch):
+    seen = []
+
+    async def fake(hcfg, secret, mqtt_host=None):
+        seen.append((hcfg.stock_licence, secret))
+    monkeypatch.setattr(entry.hub, "start_embedded", fake)
+    base = dict(hub=True, tx_product_key="ABCDEFGHIJ", tx_device_name="dev", tx_device_secret="abcdEFGH12345678")
+    asyncio.run(entry.start_hub(wcfg(**base), None))
+    asyncio.run(entry.start_hub(wcfg(hub_stock_licence=True, **base), None))
+    assert seen == [(False, b""), (True, base64.b64decode("abcdEFGH12345678"))]
+
+
 async def fake_supervisor(seen, status=200):
     async def handle(reader, writer):
         head = (await reader.readuntil(b"\r\n\r\n")).decode()

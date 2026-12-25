@@ -93,6 +93,7 @@ class Config:
     hub_passthrough: str = _opt("str?", "")  # PHASE2 C4: host:port for non-robot peers on 8883
     hub_gateway: str = _opt(("off", "on", "reset"), "off")  # VIDEO §5.8: the local Tencent gateway
     hub_gateway_port: int = _opt("port", 80)  # where the gateway listens; the robot always calls port 80
+    hub_stock_licence: bool = _opt("bool", False)  # #15: video with the robot's own short tx licence, no vendor_lic
     dns: str = _opt(("off", "on"), "off")  # PHASE2 D3: built-in DNS
     dns_check_resolver: str = _opt("str?", "")  # #17: the DNS server the pre-flight check asks; "" = default gateway
     # other
@@ -195,8 +196,8 @@ def robot_configs(cfg):
             device_uid=item.get("device_uid", ""), mac=item.get("mac", ""),
             photo_export_dir=f"{cfg.photo_export_dir.rstrip('/')}/{_slug(item['device_name'])}",
             robot_firmware="", album_export=False, album_iv="", camera_pin="", camera_pin_change=False,
-            camera_pin_remove=False, rt_url="", hub=False, hub_passthrough="", tx_product_key="", tx_device_name="",
-            tx_device_secret="", ledger_import_file=""))
+            camera_pin_remove=False, rt_url="", hub=False, hub_passthrough="", hub_stock_licence=False,
+            tx_product_key="", tx_device_name="", tx_device_secret="", ledger_import_file=""))
     return out
 
 

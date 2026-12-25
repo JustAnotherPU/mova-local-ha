@@ -757,6 +757,25 @@ def test_hub_options(tmp_path, hub_files):
     assert decode_secret(base64.b64encode(KEY).decode() + "\n") == KEY
 
 
+def test_a_12_byte_stock_secret_needs_the_option(tmp_path, hub_files):
+    """#15: some robots ship with a tx licence whose secret is 12 bytes. Refused unless stock_licence is on."""
+    short = bytes(range(12))
+    text = base64.b64encode(short).decode()
+    with pytest.raises(HubConfigError):
+        decode_secret(text)
+    assert decode_secret(text, stock=True) == short
+    with pytest.raises(HubConfigError):
+        decode_secret(base64.b64encode(bytes(11)).decode(), stock=True)
+
+    async def go():
+        for stock, state in ((False, "failed"), (True, "running")):  # running includes the TLS-PSK self-test
+            cfg = make_cfg(tmp_path, hub_files, device_secret_file="", stock_licence=stock)
+            hub = await start_embedded(cfg, short, mqtt_host="127.0.0.1")
+            assert hub.status.state == state
+            await hub.stop()
+    run(go())
+
+
 def test_live_flv_with_our_own_client(tmp_path, hub_files, monkeypatch):
     """The hub runs python -m mova_local.hub.xnet pull against a fake device behind its own agent."""
     sys.path.insert(0, str(Path(__file__).parent))
