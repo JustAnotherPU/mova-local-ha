@@ -69,13 +69,21 @@ const inside = (g, x, y) => g.reduce((r, [ax, ay], i) => { const [bx, by] = g[(i
 const slab = (x, y, w, h, r) => `<rect x="${n1(x)}" y="${n1(y)}" width="${n1(Math.max(0, w))}" height="${n1(Math.max(0, h))}" rx="${n1(Math.max(0, Math.min(r, w / 2, h / 2)))}"/>`;
 const oval = (y, rx, ry) => `<ellipse cy="${n1(y)}" rx="${n1(rx)}" ry="${n1(ry)}"/>`;
 // Plank or tile lines across the box a, b, c, d in px. Planks run along the first axis, or the second when across is true.
+function crop(p, [l, t, r, b]) { // cut a shape to a box, so a room's own box (what a screen reader taps) stays its size
+  for (const [i, v, k] of [[0, l, 1], [0, r, -1], [1, t, 1], [1, b, -1]]) p = p.flatMap((q, n) => {
+    const o = p.at(n - 1), d = (q[i] - v) * k, e = (o[i] - v) * k, cut = [d, e].some((x) => x < 0) && [d, e].some((x) => x > 0) ? [o.map((x, j) => x + (q[j] - x) * e / (e - d))] : [];
+    return d < 0 ? cut : [...cut, q];
+  });
+  return p;
+}
 function floorLines(wood, across, [a, b, c, d], s) {
   const q = wood ? Math.max(6, 190 * s) : Math.max(9, 420 * s), [u0, u1, v0, v1] = across ? [b, d, a, c] : [a, c, b, d];
   const line = (u, v, u2, v2) => (across ? `M${n1(v)} ${n1(u)}L${n1(v2)} ${n1(u2)}` : `M${n1(u)} ${n1(v)}L${n1(u2)} ${n1(v2)}`);
   let o = "", i = 0;
   for (let v = v0 + q; v < v1 + q; v += q, i++) {
-    o += line(u0, v, u1, v);
-    if (wood) for (let u = u0 + q * [2.2, 5.4, 3.7, 7][i % 4]; u < u1; u += q * 8) o += line(u, v - q, u, v); // the ends of the planks
+    const w = Math.min(v, v1 + 1);
+    o += line(u0, w, u1, w);
+    if (wood) for (let u = u0 + q * [2.2, 5.4, 3.7, 7][i % 4]; u < u1; u += q * 8) o += line(u, v - q, u, w); // the ends of the planks
   }
   if (!wood) for (let u = u0 + q; u < u1; u += q) o += line(u, v0, u, v1);
   return o;
@@ -447,7 +455,7 @@ class MovaDockCard extends HTMLElement {
     const P = this._P, B = (b) => { const [p, q] = [P(b[0], b[1]), P(b[2], b[3])]; return [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])]; }; // B: a box in map mm as left, top, right, bottom in px
     const live = this._live(), off = live || this._zoning || !this.online, F = this._big ? 17 : 13, LH = F * 1.16, f = n1;
     const items = this._items.map((q) => ({ q, b: B([q.x - q.w / 2, q.y - q.h / 2, q.x + q.w / 2, q.y + q.h / 2]) }));
-    const rugs = this._rugs.map((g) => `<path class="rug" d="${outline(g.map((p) => P(...p)))}"/>`).join("");
+    const mats = this._rugs.map((g) => g.map((p) => P(...p)));
     let o = `<svg width="${W}" height="${H}" role="group" aria-label="Rooms"><defs><pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="var(--panel)"/><rect width="3.5" height="8" fill="var(--soft)"/></pattern><pattern id="rug" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><circle cx="2.5" cy="2.5" r=".8" fill="var(--fur)"/></pattern></defs>`;
     const ch = this._cfg.plan.charger, deg = ((ch && ch.a) || 0) + (rot ? 90 : 0), turn = deg * Math.PI / 180, pos = this.attr("map", "vacuum_position"), c = ch && P(ch.x, ch.y), at = !this.online ? null : this._home ? c && [c[0] + 4 * Math.cos(turn), c[1] - 4 * Math.sin(turn)] : pos && Number.isFinite(+pos.x) ? P(+pos.x, +pos.y) : null;
     ruler.font = `650 ${F}px "Atkinson Hyperlegible Next", system-ui, sans-serif`;
@@ -465,11 +473,12 @@ class MovaDockCard extends HTMLElement {
       }
       const things = items.filter(({ q }) => inside(r.poly, q.x, q.y)).map(({ q }) => { const a = +q.angle || 0, side = a % 180 !== 0, [p, h] = side ? [q.h, q.w] : [q.w, q.h]; return `<g class="fur" transform="translate(${P(q.x, q.y).map(f)}) rotate(${a - (rot ? 90 : 0)})">${piece(+q.type || (/dining/i.test(q.name) ? 6 : 0), p * s, h * s)}</g>`; }).join("");
       const grain = r.wood || r.tile ? `<path class="grain" d="${floorLines(r.wood, r.across !== rot, b, s)}"/>` : "";
+      const rugs = mats.map((g) => crop(g, [b[0] - 3, b[1] - 3, b[2] + 3, b[3] + 3])).filter((g) => g.length > 2).map((g) => `<path class="rug" d="${outline(g)}"/>`).join("");
       o += `<g class="rm${r.wood ? " wood" : r.tile ? " tile" : ""}${sel ? " sel" : ""}${done ? " done" : ""}${now ? " now" : ""}"${off ? "" : ` tabindex="0" role="checkbox" aria-checked="${sel}" data-a="room" data-v="${r.id}"`} aria-label="${esc(r.name)}"><path class="wall" d="${outline(px)}"/>`;
       if (grain || rugs) o += `<clipPath id="r${r.id}"><path d="${outline(px)}"/></clipPath><g clip-path="url(#r${r.id})">${grain}${rugs}</g>`;
       o += `<path class="edge" d="${outline(px)}"/>${things}`;
       if (!mark || !tight || row) o += lines.map((t, i) => `<text font-size="${F}" x="${f(lx + (row ? 12 : 0))}" y="${f(ly + F * .35 - up + i * LH + (mark && !row ? 12 : 0))}"${turned ? ` transform="rotate(-90 ${f(lx)} ${f(ly)})"` : ""}>${esc(t)}</text>`).join("");
-      if (mark) { const cx = lx - (row ? w / 2 + 2 : 0), cy = ly - (tight ? 0 : up + 8); o += `<circle class="dot" cx="${f(cx)}" cy="${f(cy)}" r="9"/><path class="tick" transform="translate(${f(cx - 7)} ${f(cy - 7)})" d="${TICK}"/>`; }
+      if (mark) { const gap = tight ? 0 : up + 8, cx = lx - (row ? w / 2 + 2 : turned ? gap : 0), cy = ly - (turned ? 0 : gap); o += `<circle class="dot" cx="${f(cx)}" cy="${f(cy)}" r="9"/><path class="tick" transform="translate(${f(cx - 7)} ${f(cy - 7)})" d="${TICK}"/>`; }
       o += "</g>";
     }
     for (const d of this._doors) { // an opening in the wall, with a short line at each end
