@@ -9,7 +9,7 @@ from . import load, read_secret, start_embedded
 async def main(path):
     cfg = load(path)
     logging.basicConfig(level=cfg.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    hub = await start_embedded(cfg, read_secret(cfg.device_secret_file))
+    hub = await start_embedded(cfg, read_secret(cfg.device_secret_file, cfg.stock_licence))
     await hub.wait()
     return 0 if hub.status.state == "stopped" else 1
 

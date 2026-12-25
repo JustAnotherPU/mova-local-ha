@@ -195,11 +195,12 @@ Option names are proposals. Defaults are the values that work for this robot.
 |---|---|---|---|
 | `tx_product_key` | str? | `""` | `<PK>` |
 | `tx_device_name` | str? | `""` | `<DN>` |
-| `tx_device_secret` | password? | `""` | `<SECRET>` (base64, 16 bytes or more) |
+| `tx_device_secret` | password? | `""` | `<SECRET>` (base64, 16 bytes or more; 12 or more with `hub_stock_licence`) |
 | `hub` | bool | `false` | run the built-in hub in this add-on: TLS-PSK broker on 8883, STUN on 20002/udp, hub HTTP on 127.0.0.1:18080 (PHASE2 §C) |
 | `hub_passthrough` | str? | `""` | `host:port` for 8883 peers that are not the robot (another add-on moved off 8883); empty = they are closed |
 | `hub_gateway` | off \| on \| reset | `off` | answer the robot's Tencent gateway calls on port 80 of the hub (VIDEO §5.8); `reset` hands the robot back to the Tencent gateway |
 | `hub_gateway_port` | port | `80` | where the gateway listens. The robot always calls port 80: change it only behind a port forward from 80 to this port |
+| `hub_stock_licence` | bool | `false` | real-time video with the robot's own `tx` licence when its secret is 12 to 15 bytes (VIDEO §5.2). Only the hub takes the short secret; R4 is unchanged, and the setup page refuses generate, switch and rollback while it is on |
 
 The `tx_*` triple, `advertise_host`, `device_ip`, `camera_pin`, `dns` and the TLS pair may instead come from `/data/setup.json` (the setup page); a non-empty option wins, group by group.
 

@@ -596,7 +596,7 @@ def test_status_and_logs_carry_no_secret(tmp_path, tls_files, caplog):
         assert body["licence"] == {"backup": True, "backup_fields": ["vendor", "licence", "n", "z"],
                                    "backup_vendor": "ali", "generated": True, "tx_product_key": lic["productKey"],
                                    "from_options": False, "active": "backup", "robot_vendor": "ali", "taken": True,
-                                   "download_pending": True}
+                                   "stock_mode": False, "download_pending": True}
         assert body["settings"]["camera_pin_set"] is True and body["settings"]["advertise_host"] == "192.0.2.10"
         assert body["certificate"]["set"] is True
         secrets = [PIN, lic["deviceSecret"], lic["deviceName"], "backup-placeholder-value", key.splitlines()[1]]
@@ -676,4 +676,58 @@ def test_no_new_licence_while_the_robot_uses_the_generated_one(tmp_path):
         secret = setup_json(store)["tx_device_secret"]
         assert (await hit(ob, None, "POST", "/api/setup/licence/generate", {"replace": True}))[0] == 409
         assert setup_json(store)["tx_device_secret"] == secret
+    run(go())
+
+
+def test_short_stock_licence_feeds_the_hub_only(tmp_path):
+    """#15: a robot's own tx licence with a 12-byte secret is stored for the hub; no backup, nothing pushed."""
+    lic = {"vendor": "tx", "productKey": "ABCDE12345", "deviceName": "dev_1", "deviceSecret": "abcdEFGH12345678"}
+    assert onboard.stock_licence(read_reply(lic)) == {
+        "tx_product_key": "ABCDE12345", "tx_device_name": "dev_1", "tx_device_secret": "abcdEFGH12345678"}
+    for bad in ({"deviceSecret": "abcdEFGH"}, {"deviceSecret": base64.b64encode(bytes(16)).decode()},
+                {"deviceSecret": "not base64!"}, {"vendor": "ali"}, {"productKey": "a b"}, {"extra": "x"}):
+        assert onboard.stock_licence(read_reply({**lic, **bad})) is None
+    assert onboard.stock_licence({"code": -1}) is None and onboard.stock_licence(None) is None
+
+    async def go():
+        for name in ("off", "on", "options"):
+            (tmp_path / name).mkdir()
+        store, ob = setup(tmp_path / "off")  # the default: refused as before, nothing stored, the option is named
+        ctx = FakeCtx(store, read=read_reply(lic))
+        status, body, _ = await hit(ob, ctx, "POST", "/api/setup/licence/backup", {})
+        assert status == 502 and "16 bytes" in body["reason"] and "hub_stock_licence" in body["error"]
+        assert lic["deviceSecret"] not in json.dumps(body) and not (store.root / "setup.json").exists()
+
+        store, ob = setup(tmp_path / "on", hub_stock_licence=True)
+        ctx = FakeCtx(store, read=read_reply(lic))
+        status, body, _ = await hit(ob, ctx, "POST", "/api/setup/licence/backup", {})
+        assert status == 200 and body["stock"] is True and body["restart"] is True
+        assert lic["deviceSecret"] not in json.dumps(body)
+        assert setup_json(store) == {"tx_product_key": "ABCDE12345", "tx_device_name": "dev_1",
+                                     "tx_device_secret": lic["deviceSecret"]}
+        assert store.read_json(g.LICENCE_BACKUP_FILE) is None and len(ctx.sent) == 1  # the read, nothing else
+        status, body, _ = await hit(ob, ctx, "GET", "/api/setup/status")
+        assert body["licence"]["stock_mode"] is True and body["licence"]["backup"] is False
+
+        store, ob = setup(tmp_path / "options", hub_stock_licence=True, tx_product_key="OTHER12345")
+        ctx = FakeCtx(store, read=read_reply(lic))
+        assert (await hit(ob, ctx, "POST", "/api/setup/licence/backup", {}))[0] == 409
+        assert not (store.root / "setup.json").exists()
+    run(go())
+
+
+def test_stock_licence_mode_never_pushes_a_licence(tmp_path):
+    """Even with a backup and a generated licence on disk, the option refuses generate, switch and rollback."""
+    async def go():
+        store, ob = setup(tmp_path)
+        ctx = FakeCtx(store, read=read_reply(ALI))
+        assert (await hit(ob, ctx, "POST", "/api/setup/licence/backup", {}))[0] == 200
+        assert (await hit(ob, ctx, "POST", "/api/setup/licence/generate", {}))[0] == 200
+        before, sent = setup_json(store), len(ctx.sent)
+        _, ob = setup(tmp_path, hub_stock_licence=True)
+        for route, body in (("generate", {"replace": True}), ("switch", {"confirm": "SWITCH"}),
+                            ("rollback", {"confirm": "ROLLBACK"})):
+            status, answer, _ = await hit(ob, ctx, "POST", f"/api/setup/licence/{route}", body)
+            assert status == 409 and "hub_stock_licence" in answer["error"]
+        assert len(ctx.sent) == sent and setup_json(store) == before
     run(go())

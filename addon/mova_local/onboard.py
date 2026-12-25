@@ -24,6 +24,9 @@ certificate). No answer carries a secret, a PEM or a licence value.
     POST /api/setup/licence/backup      {} reads the licence (action 10001/5, piid 1151) and stores it once. Answers
                                          its field names, its vendor, and a one-time download_token. 502 {reason:
                                          the check the reply failed, never a value; shape} when it is no licence.
+                                         With the option hub_stock_licence on, a tx licence whose secret is too
+                                         short for R4 goes into setup.json for the hub instead: 200 {stock: true,
+                                         tx_product_key}, no backup. Generate, switch and rollback answer 409 then.
     POST /api/setup/licence/download    {token} the backup file once (attachment), within DOWNLOAD_TTL
     POST /api/setup/licence/generate    {replace?: true} new PK, DN and 16-byte secret into setup.json; answers PK
     POST /api/setup/licence/switch      {confirm: "SWITCH"} pushes the generated licence (backup needed, docked, idle)
@@ -80,7 +83,7 @@ import string
 import time
 from pathlib import Path
 
-from . import camera, guard, preflight
+from . import camera, guard, hub, preflight
 from .config import Config
 from .entities import task_open
 from .extras import DOCKED
@@ -96,6 +99,7 @@ CERT, KEY = "tls/cert.pem", "tls/key.pem"
 PEM_MAX = 64 * 1024  # inferred: a server chain is a few KiB
 DATED = ("expired", "not_yet_valid")  # D2 step 2: expiry is shown, not refused; the robot is the real test
 TX = ("tx_product_key", "tx_device_name", "tx_device_secret")
+STOCK_ON = "the option hub_stock_licence is on: the robot keeps its own licence. Turn it off first"
 # D1: groups taken as a whole from the option or from setup.json
 GROUPS = (("advertise_host",), ("device_ip",), ("camera_pin",), ("dns",), ("tls_cert_file", "tls_key_file"), TX)
 PIN = re.compile(r"[0-9]{4,12}")  # inferred: the vendor app's camera PIN is numeric
@@ -180,6 +184,25 @@ def licence_from_reply(result):
         except guard.Denied as e:  # fixed texts, never a value (#15: r5770h)
             return None, str(e)
     return obj, None
+
+
+def stock_licence(result):
+    """The TX options of a robot's own tx licence whose only fault under R4 is a 12 to 15 byte secret (#15), or None.
+    For the local hub only (option hub_stock_licence): it is no backup and is never pushed."""
+    out = result.get("out") if isinstance(result, dict) and result.get("code", 0) == 0 else None
+    items = [i for i in out if isinstance(i, dict) and i.get("piid") == LICENCE_PIID] if isinstance(out, list) else []
+    value = items[0].get("value") if len(items) == 1 else None
+    obj = guard._object(value) if isinstance(value, str) else value
+    if not isinstance(obj, dict) or not isinstance(obj.get("deviceSecret"), str):
+        return None
+    try:
+        if not hub.STOCK_SECRET_MIN <= len(base64.b64decode(obj["deviceSecret"], validate=True)) < guard.TX_SECRET_MIN:
+            return None
+        guard.Guard._tx({**obj, "deviceSecret": base64.b64encode(bytes(guard.TX_SECRET_MIN)).decode()})
+    except (ValueError, guard.Denied):  # binascii.Error is a ValueError
+        return None
+    return {"tx_product_key": obj["productKey"], "tx_device_name": obj["deviceName"],
+            "tx_device_secret": obj["deviceSecret"]}
 
 
 def _shape(result):
@@ -309,6 +332,7 @@ class Onboard:
                      "backup_vendor": backup and _vendor(backup),
                      "generated": all(setup.get(k) for k in TX), "tx_product_key": eff.tx_product_key,
                      "from_options": any(self._options_licence()), "active": active,
+                     "stock_mode": self.cfg.hub_stock_licence,
                      "robot_vendor": seen, "taken": None if not (seen and expected) else seen == expected,
                      "download_pending": download},
             camera=self._camera_status(setup))
@@ -586,9 +610,21 @@ class Onboard:
                 {"piid": LICENCE_PIID, "value": _compact({"session": session})}]}, key="licence_read",
                 period=READ_PERIOD)
             licence, why = licence_from_reply(result)
+            stock = stock_licence(result) if licence is None else None
+            if stock is not None and self.cfg.hub_stock_licence:
+                if any(self._options_licence()):
+                    return _no(409, "the add-on options hold a licence; clear tx_product_key, tx_device_name and "
+                                    "tx_device_secret there first")
+                try:
+                    self._write_setup(stock)
+                except Unreadable:
+                    return _no(409, "setup.json cannot be read; fix or remove it")
+                log.info("the robot's own licence stored for the local hub; no backup, nothing sent to the robot")
+                return _ok(stock=True, tx_product_key=stock["tx_product_key"], restart=True)
             if licence is None:
                 log.info("licence read: unexpected reply (%s), nothing stored", why)
-                return _no(502, f"the robot's reply is not a licence object ({why}); nothing stored",
+                hint = "; the option hub_stock_licence can use this licence for local video as it is" if stock else ""
+                return _no(502, f"the robot's reply is not a licence object ({why}); nothing stored{hint}",
                            reason=why, shape=_shape(result))
             self._secret_dir("secrets")
             self.store.write_atomic(BACKUP_FILE, _compact(licence).encode())
@@ -616,6 +652,8 @@ class Onboard:
         replace = body.get("replace", False)
         if set(body) - {"replace"} or type(replace) is not bool:
             return _no(400, "takes only replace: true")
+        if self.cfg.hub_stock_licence:
+            return _no(409, STOCK_ON)
         if any(self._options_licence()):
             return _no(409, "the add-on options hold a licence; clear tx_product_key, tx_device_name and "
                             "tx_device_secret there first")
@@ -675,6 +713,8 @@ class Onboard:
 
     async def _push(self, ctx, licence, kind):
         """vendor_lic with exactly these params; guard R4a checks them against the files byte for byte."""
+        if self.cfg.hub_stock_licence:
+            return _no(409, STOCK_ON)
         async with self._lock:
             if not await self._docked_idle(ctx):
                 log.info("licence %s refused: robot not docked and idle", kind)

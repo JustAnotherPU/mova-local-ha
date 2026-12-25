@@ -445,14 +445,14 @@ class SetupRoutes:
 async def start_hub(cfg, bind, state=""):
     """hub.start_embedded with the add-on options; never raises (a bad option shows as a failed status)."""
     try:
-        secret = hub.decode_secret(cfg.tx_device_secret)
+        secret = hub.decode_secret(cfg.tx_device_secret, cfg.hub_stock_licence)
     except hub.HubConfigError:
         secret = b""  # start_embedded then fails by name ("secret"), never by value
     hcfg = hub.HubConfig(product_key=cfg.tx_product_key, device_name=cfg.tx_device_name, device_secret_file="",
                          stun_ips=[cfg.advertise_host], device_ip=cfg.device_ip, passthrough=cfg.hub_passthrough,
                          log_level=cfg.log_level, xp2p_from_stun=cfg.vendor == "dreame",
                          gateway=cfg.hub_gateway, gateway_port=cfg.hub_gateway_port, gateway_state=state,
-                         bind_ip=hub_bind_ip(cfg))
+                         bind_ip=hub_bind_ip(cfg), stock_licence=cfg.hub_stock_licence)
     return await hub.start_embedded(hcfg, secret, mqtt_host=bind)
 
 

@@ -49,6 +49,10 @@ from .talk import Talk
 
 log = logging.getLogger(__name__)
 
+# Some robots ship with a tx licence whose secret is 12 bytes (#15, found by @dominikprucha on the S70 Ultra Roller).
+# Only the hub takes it, and only with stock_licence on: R4 keeps TX_SECRET_MIN for every vendor_lic.
+STOCK_SECRET_MIN = 12
+
 
 class HubConfigError(ValueError):
     pass
@@ -78,6 +82,7 @@ class HubConfig:
     # behind a port forward: STUN and the gateway bind here, our client uses it as its agent, and the robot is
     # told stun_ips[0]; "" = stun_ips are this host's own addresses
     bind_ip: str = ""
+    stock_licence: bool = False  # take a secret from STOCK_SECRET_MIN bytes: the robot's own tx licence
 
 
 def _ipv4(v):
@@ -117,6 +122,7 @@ CHECKS = {
     "gateway": lambda v: v in gateway.MODES,
     "gateway_state": lambda v: isinstance(v, str),
     "bind_ip": lambda v: v == "" or _ipv4(v),
+    "stock_licence": lambda v: type(v) is bool,
     # 0 = any free port: tests and start_embedded only; load() refuses it
     **{name: (lambda v: type(v) is int and 0 <= v <= 65535) for name in ("mqtt_port", "stun_port", "flv_port",
                                                                                "gateway_port")},
@@ -153,25 +159,29 @@ def load(path):
     return HubConfig(**{k: v for k, v in raw.items() if k in known})
 
 
-def decode_secret(text):
-    """PSK bytes = base64-decode(<SECRET>) (VIDEO §5.4), same rule as the licence guard (R4)."""
+def secret_min(stock):
+    return STOCK_SECRET_MIN if stock is True else TX_SECRET_MIN
+
+
+def decode_secret(text, stock=False):
+    """PSK bytes = base64-decode(<SECRET>) (VIDEO §5.4), same rule as the licence guard (R4); stock: from 12 bytes."""
     try:
         key = base64.b64decode(text.strip(), validate=True)
     except (binascii.Error, ValueError, TypeError, AttributeError):
         raise HubConfigError("device secret: not strict base64") from None
-    if len(key) < TX_SECRET_MIN:
-        raise HubConfigError(f"device secret: shorter than {TX_SECRET_MIN} bytes")
+    if len(key) < secret_min(stock):
+        raise HubConfigError(f"device secret: shorter than {secret_min(stock)} bytes")
     return key
 
 
-def read_secret(path):
+def read_secret(path, stock=False):
     try:
         with open(path, "rb") as f:
             text = f.read()
     except OSError:
         raise HubConfigError("device_secret_file: not readable strict base64") from None
     try:
-        return decode_secret(text)
+        return decode_secret(text, stock)
     except HubConfigError as e:
         raise HubConfigError(f"device_secret_file: {e}") from None
 
@@ -262,7 +272,7 @@ async def start_embedded(cfg, secret, *, mqtt_host=None):
     hub = Hub(cfg)
     # the add-on builds cfg by hand, so load()'s checks run here too; the secret is passed, not its file
     bad = invalid(dataclasses.asdict(cfg), skip={"device_secret_file"})
-    if not isinstance(secret, bytes) or len(secret) < TX_SECRET_MIN:
+    if not isinstance(secret, bytes) or len(secret) < secret_min(cfg.stock_licence):
         bad.append("secret")
     if bad:
         await hub._close("failed", f"real-time video off: invalid hub option {', '.join(bad)}")

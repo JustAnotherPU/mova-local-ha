@@ -96,6 +96,7 @@ The hub can run beside the add-on (separate container or host, amd64) or inside 
 4. Rollback: push the saved licence object (`vendor: "ali"`) the same way. The robot may need a restart to come back fully to Ali [unverified].
 5. Validation is the add-on's job: the firmware does not check `tx` fields, and a missing or empty field sends `vm_tx` into a crash loop about every 12 s [unverified]. Refuse to send unless all four fields are non-empty and `<SECRET>` is valid base64.
 6. `vm_tx` also needs the robot's region and IoT flag files intact (they are exactly `eu` and `dmiot`); if they are missing it crash-loops [unverified]. This is one reason for the pull rules in RULES.md.
+7. Robots that ship with a `tx` licence can have a 12-byte `<SECRET>` (16 base64 characters, no padding), which R4 refuses: the MOVA S70 Ultra Roller (r5770h), where @dominikprucha found it and first got video working with it, and the Dreame X50 Ultra Complete (r2532v) [observed by users, #15]. They need no switch. With the option `hub_stock_licence` on, the setup page's licence backup stores the robot's own licence in `/data/setup.json` for the hub only: no backup file, no `vendor_lic`.
 
 ### 5.3 DNS and firewall for the robot's Tencent SDK [unverified]
 Point these names at `<HUB_IP>`:
