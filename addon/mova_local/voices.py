@@ -38,6 +38,18 @@ def pack_file(name):
         return None
 
 
+def _voices_list(raw):
+    """The voices list inside any shape the catalogue may be saved as: the MOVA envelope
+    `{"code":0,"data":{"voices":[...]}}`, a bare `{"voices":[...]}`, or a bare `[...]` list.
+    `[inferred]` for the Dreame shapes: no catalogue dump was captured, only the download URL."""
+    if isinstance(raw, list):
+        return raw
+    if not isinstance(raw, dict):
+        return None
+    data = raw.get("data") if "data" in raw else raw
+    return data.get("voices") if isinstance(data, dict) else None
+
+
 def catalogue():
     """Valid catalogue entries that have a pack file, in catalogue order: [{key, label, md5, size}].
     Never raises: a missing, unreadable or odd catalogue gives no entries (EXTRAS §5.2)."""
@@ -45,15 +57,14 @@ def catalogue():
         raw = json.loads((FOLDER / CATALOG).read_bytes())
     except (OSError, ValueError, RecursionError):
         return []
-    data = raw.get("data") if isinstance(raw, dict) else None
-    voices = data.get("voices") if isinstance(data, dict) else None
+    voices = _voices_list(raw)
     out, seen = [], set()
     for v in voices if isinstance(voices, list) else []:
         key = v.get("id") if isinstance(v, dict) else None
         if not (isinstance(key, str) and _KEY.fullmatch(key)):
             log.info("voice catalogue: an entry without a valid id skipped")
             continue
-        md5, size = v.get("md5sum"), v.get("size")
+        md5, size = (v.get("md5sum") or v.get("md5")), v.get("size")  # `md5` [inferred]: a Dreame alias for md5sum
         if not (isinstance(md5, str) and _MD5.fullmatch(md5) and type(size) is int and size > 0) \
                 or key.upper() in seen:  # keys compare upper-case, so a second spelling is a duplicate
             log.info("voice catalogue: entry %s skipped", key)
@@ -62,7 +73,8 @@ def catalogue():
             continue
         seen.add(key.upper())
         name = v.get("name")
-        default = name.get("default") if isinstance(name, dict) else None
+        # `name` as a plain string [inferred]: a Dreame shape guess, no catalogue dump was captured.
+        default = name.get("default") if isinstance(name, dict) else name if isinstance(name, str) else None
         out.append({"key": key, "label": f"{key} {default.strip() if isinstance(default, str) else ''}".strip(),
                     "md5": md5, "size": size})
     return out
