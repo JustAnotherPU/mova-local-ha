@@ -47,6 +47,7 @@ def _report(frame, theirs, out):
     else:
         out("  seg_inf: absent")
     out(f"  layout by tail rules: {mapimg.layout_for(tail)}")
+    out(f"  layout with the border check: {mapimg.layout_for(tail, frame)}")
     hist = sorted(Counter(frame.pixels).items())
     out(f"  histogram ({len(hist)} distinct byte values, value=count):")
     for i in range(0, len(hist), 8):

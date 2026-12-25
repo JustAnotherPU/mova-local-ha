@@ -1,0 +1,9 @@
+# Home Assistant package for the robot's path and the paths of past cleans on the card's map (docs/ENTITIES.md §6.7).
+# Put it in /config/packages/ (with `homeassistant: packages: !include_dir_named packages`), then restart
+# Home Assistant or reload "RESTful commands". 127.0.0.1 is right when the add-on runs on the host network.
+rest_command:
+  mova_map_path:
+    url: >-
+      http://127.0.0.1:8099/api/map/path?{% if track is defined %}track={{ track | int }}{% else %}since={{ since | default(0) | int }}&id={{ id | default('') | urlencode }}{% endif %}
+    method: get
+    timeout: 10

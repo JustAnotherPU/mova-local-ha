@@ -343,7 +343,8 @@ What the integration's `map.py` does, and what is taken:
 | Calibration points | used, own geometry, §6.6 |
 | `combinecleanedarea`, `combinenotcleanedarea` → completed and pending rooms | used, §6.5 |
 | `P`-frame pixel merge, live/saved map combination (`rism`), cleaned-area tint | skipped |
-| Path (`tr`), robot and charger icons, obstacles, furniture, carpets, no-go zones, virtual walls, thresholds, curtains, router | skipped: not in the image, not in the attributes |
+| Path (`tr`), `laser_obstacle` | collected from the live tails, served as data (§6.7); never drawn into the image |
+| Robot and charger icons, AI obstacles, furniture, carpets, no-go zones, virtual walls, thresholds, curtains, router | skipped: not in the image, not in the attributes |
 | Map rotation (`mra`), colour schemes, crop and padding, text and icon rendering | skipped: the image is unrotated; calibration stays consistent |
 | Saved-map list, recovery maps, history maps, Wi-Fi map, map editing | skipped |
 | AES-encrypted frames (`,<key>` suffix) | refused as today (`frames.decode` raises); the map then stays on its last image |
@@ -356,6 +357,8 @@ The integration has five pixel layouts and picks one from the frame type, the ta
 | A, saved | default for an `I` frame | `p & 0x3F`, 1..63 | bit 7 set (with room id 0: plain wall; with a room id: that room's border) | bit 6 = carpet |
 | B, frame map | tail `fsm` = 1 | `p >> 2`, 1..60 | `p >> 2` = 63 | 62 floor, 61 unknown, `p & 3` = 3 carpet (HA-INTEGRATION §5.2) |
 | C, version 3 | tail has `saveMapId`, `cover`, `diff` or `curtain` | `p & 0x1F`, 1..30 | bits 5-6 = 1 or 2 (3 = hidden) | bit 7 = carpet; id 31 = floor without a room |
+
+A tail that picks C does not always mean C's bits: on a MOVA S70 Roller (fw 4.3.9, tail with `saveMapId`) bit 7 traces the room outlines and bit 6 marks two mats, as in layout A [observed: the saved map's histogram has 800 cells with bit 7, all on room borders, and two solid groups of 130 and 142 cells with bit 6]. So when the tail picks C, the cells with bit 7 and the cells with C's border bits (5-6) are compared: the group that borders the outside more is the border, and when that is bit 7 the map is read as A [inferred]. The `map_layout` option still overrides both.
 
 Output of the decoder for any layout: a grid `room[x][y]` with 0 outside, 1..63 room, 254 floor without a room, 255 wall. A room border pixel counts as its room for the bounding box and as wall for the image.
 
@@ -389,6 +392,7 @@ Attributes of `camera.<P>_map` (the page reads all of these) [observed keys]:
 | `completed_segments`, `pending_segments` | lists of room ids: the one-element items of tail `combinecleanedarea` and `combinenotcleanedarea` of the newest live frame [Tasshack: `_split_combined_areas`]; null when no task is open |
 | `updated_at` | ISO time of the last **image** change. The page reloads the image when this changes, so pose updates must not touch it |
 | `map_id` | saved map id (header) |
+| `live_path` | the newest 40 points of the robot's path and the obstacles, §6.7 |
 
 `vacuum.<P>` gets `completed_segments` and `current_segment` from the same model. `sensor.<P>_current_room` state = the room `name`; `room_icon` is a fixed `mdi:home-outline` [inferred; nobody reads it].
 
@@ -402,6 +406,27 @@ Attributes of `camera.<P>_map` (the page reads all of these) [observed keys]:
 - Published as an MQTT `camera` (not `image`: the page builds its URL from `camera.<P>_map`): `topic` = `<base>/camera/map/image`, raw PNG bytes, retained; `json_attributes_topic` = `<base>/camera/map/attributes`. Name `Current Map`. The entity state is `idle` instead of today's timestamp; the page falls back to `updated_at` [observed]. If HA shows a broken image with raw bytes, switch to `image_encoding: b64` (§12 Q1).
 - Size: a flat palette image of a home is a few tens of kB; cap at 1 MB and log if exceeded (`mqtt_codec.MAX_PACKET` is 2 MiB).
 - Until a saved map decodes: no image, no attributes, camera unavailable through `<base>/avail/map`.
+
+### 6.7 Path, obstacles and the paths of past cleans
+The robot's path comes in the live tails' `tr`, each P-frame with only its new piece: tokens `[SWML]x,y` and `lx,y` [Tasshack: dreame/map.py, types.py `PathType`]. `S`, `W` and `M` start a piece at an absolute point: sweep, sweep and mop, mop. `L` is a step relative to the point before it; `l` is an absolute point that continues the line, also from the previous frame. `laser_obstacle` is a list of `[x, y, type, possibility?, id?]`, the whole list in each frame that carries it [Tasshack: map.py]. On a MOVA S70 Roller (fw 4.3.9) every live push is a P-frame and the tail has `laser_obstacle`, not `ai_obstacle` [observed]. Units and the meaning of the letters on each model are [unverified]; the code picks the unit that fits the map (below).
+
+- Points: `[x, y]` = a line from the point before; `[x, y, kind]` = a piece of that kind starts here, with no line from the point before (the robot moved without cleaning, or the kind changed). In a served chunk a first point that continues a line carries its piece's kind in lower case (`"s"`, `"w"`, `"m"`), so a reader that missed the points before it can start a piece there. `[x, y, kind, 2]` starts the second pass of a job (below); later points belong to it.
+- Collection (`forward.py`): from each decodable live frame, once per frame (its frame id and `tr`; a straight drive repeats the same relative step in new frames, and those are kept), and only the tokens that give points. The raw text stays in `map_path.txt` (it feeds the synthetic I-frame, HA-INTEGRATION §5.2) and survives a restart. At most 8000 points: past that the oldest tenth is dropped and the text is written again from the points, so no token is cut and no relative step loses its origin.
+- Reset: when a task opens, from the robot's own state (`task_open` of §5.2 goes from false to true in the property cache, from a push or a poll), however the clean was started: app, schedule, entities, the integration. Not while 4.1 and 4.7 were never read. On the first look after an add-on start a task may be open since before it: the path is kept unless `map_path.txt` was last written more than 10 minutes before the task began (by its cleaning time, 4.2), which means the add-on was down when it began. A relayed 2/1 no longer clears it: it may resume a paused clean. A reset gives the path a new id and clears the obstacles.
+- Passes: a "mopping after sweeping" job runs as two tasks. The sweep task ends at the dock with its own cleaning record, and the mop task opens about 20 s later, after emptying and a mop wash [observed, MOVA S70 Roller, fw 4.3.9, CleanGenius]. So a task that opens on the dock less than 5 minutes after a cleaning record that says completed, when the cleaning mode (4.23) read "mopping after sweeping" at some point while a task of this path was open, does not reset the path: its first point carries pass 2, and the text holds the mark `P2,0` (the integration's parser skips it). One mop pass per path; the state going back and forth before the first mop point adds no second mark; any other task opening resets, so a stopped job (no completed record) followed by a new clean starts again. Whether the mop pass's points come as `W` or `M` on this model is [unverified]; the pass mark does not depend on it.
+- Obstacles: the newest `laser_obstacle` of the task, as `[x, y, type]` (ints, at most 50; type null for an entry of only `[x, y]`); entries that do not parse are skipped.
+- Unit: `k` is 1 or 10, the factor that puts more points inside the saved map (mm) [inferred; points are served as the robot sent them, multiply by `k`]. Obstacles are served in mm as sent.
+
+`GET /api/map/path` (web port, peer class `ha`). It answers from what the add-on already holds and never calls the robot, so polling it during a clean costs the robot nothing:
+
+| Query | Answer |
+|---|---|
+| none, or `since=<n>&id=<id>` | `{"id": <path id>, "from": <index of the first point served>, "n": <index after the last point>, "k": 1 or 10, "points": [...], "obstacles": [[x, y, type], ...], "tracks": [<start time, epoch s>, ...]}`, `tracks` listing the past cleans whose history map is stored and not encrypted, newest first. With the current `id` the points from index `since` on; with another id, a bad `since` or one outside the kept points, everything kept. Indexes count from the path's start; the id also changes at each add-on start, so a reader whose id differs fetches again from 0 |
+| `track=<start time>` | that clean's path from its history map: `{"id": "t<start>", "from": 0, "n", "k", "points", "obstacles", "start", "map_id", "area" (m²), "minutes", "completed"}`, points thinned piece by piece (Ramer-Douglas-Peucker) to at most 1500; 404 `{"available": false, "reason"}` when the map is encrypted, not stored, or has no path |
+
+`camera.<P>_map` attribute `live_path`: the answer above for the newest 40 points (no `tracks`), so a card follows the path from the pushed attributes without polling and fetches the route only to fill a gap. Small on purpose: HA's recorder stores every attribute change of the camera, and leaves out attributes over 16 kB.
+
+Past cleans come from the robot's own history maps: at each cleaning record (event 4.1, §1) the robot uploads a map named by piid 9 (the gallery's `history_maps`), an I-frame whose tail carries that clean's whole `tr` and its `laser_obstacle` [observed, MOVA S70 Roller, fw 4.3.9: four history maps, `tr` of 15,135 characters for a 47 minute clean, 1,880 for a 5 minute one, empty for a 0 minute one; `laser_obstacle` with three `[x, y]` entries where the live frames had none]. The route decodes the map when asked, with the live path's parser and unit check; the add-on keeps no copy. A "mopping after sweeping" job gives two records and two maps, each its own entry; whether the mop pass's map also holds the sweep pass is [unverified]. A model that sends its history maps encrypted (`<object>,<key>`), or none, has no past cleans here.
 
 ## 7. Safety
 

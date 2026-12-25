@@ -295,10 +295,9 @@ class CloudApi:
     def after_action(self, params, result):
         """Hooks on a relayed action the robot answered (HA-INTEGRATION §3.5)."""
         action = params.get("siid"), params.get("aiid")
-        if action == (2, 1):
-            # inferred: cleared once the robot answered the start, not when the request arrives
-            self.forward.clear_path()  # a new clean starts (PROTOCOL §4.5 step 4)
-        elif action == (6, 1):
+        # A relayed start (2/1) no longer clears the path: the robot's own state does (forward._watch_task), and a 2/1
+        # that resumes a paused clean must not wipe it.
+        if action == (6, 1):
             blob = self.synthetic()
             if blob is not None and (result is None or isinstance(result, dict)):
                 # inferred: a reply with no result (docked robot "answers with nothing") gets a fresh one

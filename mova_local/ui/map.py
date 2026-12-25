@@ -31,17 +31,33 @@ GET /api/map (peer "ha"), the selected saved map of upload /9, the map MapEdit e
      "carpet_cleanset": [[from, id, type, bits], ...] | None,     # the saved map's, else the live frame's (same map)
      "furniture": [Furniture] | None,  # mapdata's model key as it is (slice F); None: the map has no
                                          # funiture_info, so the page hides its furniture section
-     "floor_plan": {"rooms": [{"id", "walls": [Segment]}], "doors": [Segment]} | None}  # mapdata's model key
+     "floor_plan": {"rooms": [{"id", "walls": [Segment]}], "doors": [Segment]} | None,  # mapdata's model key
                                          # (walls_info); None hides the walls-and-doors section
+     "blocked": {"grid", "left", "top", "runs": [[row, x0, x1], ...]} | None,  # blocked(): floor the plan draws
+                                         # that the robot does not reach; cell columns x0 to x1 - 1
+     "carpet": {"grid", "left", "top", "runs": [[row, x0, x1], ...]},  # the cells the saved map marks as carpet
+                                         # (the robot's own detection, mapimg.carpet_cells): cell columns x0 to x1 - 1
+     "carpets_found": [[x0, y0, x1, y1], ...]}  # the boxes of the carpets the robot found (carpet_polygon,
+                                         # else carpet_info: mapdata's carpets.detected); "carpets" are those added
     With "map" false only "reason", "destructive_enabled" and "maps" are filled.
 GET /api/map/image (peer "ha"): the PNG of the same mapimg.build, so the numbers above match its pixels.
+GET /api/map/path (peer "ha"): the robot's path and obstacles of the current or last clean (forward.path_view), or
+    of a past clean from its history map (gallery.Gallery.history, forward.history_track); shape in ENTITIES §6.7.
+    Query: `since` (int) and `id` (the path id the caller holds) for the new points only; `track` (the record's
+    start time, epoch s) for a past clean, 404 with the reason when its map is encrypted, not stored or has no path.
+    It answers from what the add-on holds (memory, map_path.txt, the stored uploads) and never calls the robot.
 
 Wiring (slice W, __main__.py), one line in the provider list (edit = the mapedit.MapEdit instance):
-    providers = [..., ui.map.MapPage(forward.saved_map_file, lambda: forward.live, lambda: edit.destructive_enabled)]
+    providers = [..., ui.map.MapPage(forward.saved_map_file, lambda: forward.live, lambda: edit.destructive_enabled,
+                                    forward, gallery)]
 """
+import math
+import re
+import urllib.parse
 from pathlib import Path
 
 from .. import entities, mapdata, mapimg
+from ..forward import history_track
 
 _DIR = Path(__file__).parent
 _CSP = "default-src 'self'; object-src 'none'; base-uri 'none'"  # the page has no inline script or style
@@ -92,6 +108,35 @@ def lists(model):
     return out
 
 
+def blocked(built, plan):
+    """The floor the plan draws but the robot does not reach (cabinets, furniture, pillars), which the vendor app greys
+    out [inferred], as cell runs (cell_runs): every cell whose centre lies inside a room polygon of the floor plan
+    (`plan`, the walls the card draws the rooms from) and that is no room or floor cell of the saved map (outside or
+    wall). None without a floor plan."""
+    if not plan or not plan.get("rooms"):
+        return None
+    w, h, g, left, top = built.width, built.height, built.grid, built.left, built.top
+    mask = bytearray(w * h)
+    for room in plan["rooms"]:
+        walls = [s for s in room["walls"] if (s["x0"], s["y0"]) != (s["x1"], s["y1"])]
+        for y in range(h):  # even-odd scanline through the cell centres
+            py = top + y * g + g / 2
+            cut = sorted(s["x0"] + (py - s["y0"]) * (s["x1"] - s["x0"]) / (s["y1"] - s["y0"]) for s in walls
+                         if (s["y0"] > py) != (s["y1"] > py))
+            for a, b in zip(cut[0::2], cut[1::2]):
+                for x in range(max(0, math.ceil((a - left) / g - .5)), min(w, math.ceil((b - left) / g - .5))):
+                    mask[y * w + x] = built.room[y * w + x] in (0, 255)
+    return cell_runs(built, bytes(mask))
+
+
+def cell_runs(built, mask):
+    """{"grid", "left", "top", "runs": [[row, x0, x1], ...]}: the cells where mask (a byte per cell) is 1, as runs of
+    cell columns x0 to x1 - 1 per row."""
+    w, run = built.width, re.compile(b"\x01+")
+    runs = [[y, m.start(), m.end()] for y in range(built.height) for m in run.finditer(mask[y * w:(y + 1) * w])]
+    return {"grid": built.grid, "left": built.left, "top": built.top, "runs": runs}
+
+
 def _carpets(model):
     added = model["carpets"]["added"]
     return None if added is None else [{"id": c["id"], "shape": c["shape"], "type": c["carpet_type"],
@@ -104,15 +149,18 @@ class MapPage:
     commands = {}
     send_commands = {}
 
-    def __init__(self, saved_file, live_frame, destructive_enabled=lambda: False):
-        """saved_file(): path of upload /9 or None. live_frame(): newest live frames.Frame or None."""
+    def __init__(self, saved_file, live_frame, destructive_enabled=lambda: False, forward=None, gallery=None):
+        """saved_file(): path of upload /9 or None. live_frame(): newest live frames.Frame or None. forward: the
+        forward.Forward whose path GET /api/map/path serves; gallery: the gallery.Gallery whose history maps it reads."""
         self._saved_file, self._live_frame, self._destructive = saved_file, live_frame, destructive_enabled
+        self._forward, self._gallery = forward, gallery
         self._cache = None  # (/9 stat key, (saved list, selected entry, SavedMap or None, model or None))
         self.routes = {("GET", "/map"): (_file("map.html"), "ingress"),
                        ("GET", "/map.css"): (_file("map.css"), "ingress"),
                        ("GET", "/map.js"): (_file("map.js"), "ingress"),
                        ("GET", "/api/map"): (self._map, "ha"),
-                       ("GET", "/api/map/image"): (self._image, "ha")}
+                       ("GET", "/api/map/image"): (self._image, "ha"),
+                       ("GET", "/api/map/path"): (self._path, "ha")}
 
     def configs(self, ctx):
         return ()
@@ -159,7 +207,9 @@ class MapPage:
                    charger=built.charger, robot=mapimg.vacuum_position(built, live, entities.on_dock(ctx.cache)),
                    live_frame_id=live.frame_id if live is not None else None, lists=lists(model),
                    carpets=_carpets(model), carpet_cleanset=self._cleanset(model, entry, live),
-                   floor_plan=model["floor_plan"])
+                   floor_plan=model["floor_plan"], blocked=blocked(built, model["floor_plan"]),
+                   carpet=cell_runs(built, mapimg.carpet_cells(entry["frame"], built.layout)),
+                   carpets_found=[[c["x0"], c["y0"], c["x1"], c["y1"]] for c in model["carpets"]["detected"] or ()])
         if "furniture" in model:  # slice F's key (absent before F is merged); None or absent hides the section
             out["furniture"] = model["furniture"]
         return 200, out, {}
@@ -177,3 +227,30 @@ class MapPage:
         if built is None:
             return 404, {"ok": False, "error": "no selected saved map"}, {}
         return 200, built.png, {"Content-Type": "image/png", "Cache-Control": "no-store"}
+
+    async def _path(self, ctx, req, body):
+        q = {k: v[0] for k, v in urllib.parse.parse_qs(req.query or "").items()}
+        f = self._forward
+        if f is None:
+            return 404, {"ok": False, "error": "no path"}, {}
+        history = self._gallery.history() if self._gallery is not None else []
+        track = q.get("track", "")
+        if track:
+            return self._track(int(track) if re.fullmatch(r"[0-9]{1,12}", track) else None, history)
+        since = q.get("since", "")
+        view = f.path_view(int(since) if re.fullmatch(r"[0-9]{1,9}", since) else 0, q.get("id"))
+        return 200, {**view, "tracks": [start for start, _item, stored in history if stored]}, {}
+
+    def _track(self, start, history):
+        """A past clean from its history map: the path_view shape plus the record's basics, else 404 with the reason."""
+        item = next((item for s, item, _stored in history if s == start), None)
+        frame, reason = self._gallery._history_frame(item) if item else (None, "no such clean")
+        found = history_track(frame) if frame is not None else None
+        if found is None:
+            return 404, {"available": False, "reason": reason or "no path in its history map"}, {}
+        points, k, obstacles = found
+        args = item[3]
+        area, minutes = (args.get(p) if type(args.get(p)) is int else None for p in (3, 2))
+        return 200, {"id": f"t{start}", "from": 0, "n": len(points), "k": k, "points": points, "obstacles": obstacles,
+                     "start": start, "map_id": frame.map_id, "area": area, "minutes": minutes,
+                     "completed": args.get(13) == 1 or args.get(13) is True}, {}

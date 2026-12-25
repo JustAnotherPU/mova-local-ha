@@ -9,10 +9,10 @@ For a simpler card on one screen, built around a drawing of the dock, see [dock-
 ## Install
 
 1. Copy this `card/` folder to `/config/www/mova-glass/`. The card loads `station.png` from the folder it is served from, so keep the two files together.
-2. Settings > Dashboards > three-dot menu > Resources > Add resource: URL `/local/mova-glass/mova-glass-card.js?v=0.1.30`, type JavaScript module. Change `?v=` when you update the file, so browsers fetch the new one.
+2. Settings > Dashboards > three-dot menu > Resources > Add resource: URL `/local/mova-glass/mova-glass-card.js?v=0.1.31`, type JavaScript module. Change `?v=` when you update the file, so browsers fetch the new one.
 3. Add a card with the YAML from `config.example.yaml`, then replace its `plan` with your own (below).
 
-The browser console shows `MOVA-GLASS-CARD 0.1.30` when it loaded.
+The browser console shows `MOVA-GLASS-CARD 0.1.31` when it loaded.
 
 Optional parts of the Drive tab:
 
@@ -31,9 +31,17 @@ With the Docker image, run the two `curl` lines on the Docker host, or through t
 
 Paste the one line of `plan.json` as the `plan:` value. The export needs a saved map with walls (`floor_plan` in `/api/map`). If `/api/map` answers `"map": false` or has no `floor_plan`, the script stops with an error.
 
+The plan also carries the no-go and no-mop zones and the virtual walls of `/api/map`, and the floor the plan draws but the robot does not reach (cabinets, furniture, pillars). It also carries the carpet the robot found (the saved map's carpet cells) and the carpets added in the app. The card greys those out as the vendor app does: no-go zones hatched grey, no-mop zones dashed blue, virtual walls as red lines, carpet dotted. Where a carpet the robot found has a box, the card draws the box rather than its cells. `export_plan.py` prints how many blocked and carpet cells it found. A plan exported before card 0.1.31 has none of these; export again to get them.
+
 When the robot's map changes (another map id, or other rooms), the card shows "Plan out of date". Export again.
 
 `python3 card/export_plan.py --self-check` tests the script.
+
+## Path and past cleans
+
+While the robot cleans, the plan shows its path as the add-on collects it from the robot, as the vendor app draws it: a thin line where it swept, a darker wet tint of the floor where it mopped, a dashed line where it moved between them, and obstacles the robot reported as round pins. The footer says what the robot does, for example "Vacuuming, mopping follows". In a "mopping after sweeping" job the sweep pass stays on the plan, fainter, while the mop pass is drawn, and the rooms are not tinted as done, because the robot lists them as done before the mop pass.
+
+The card reads the newest points from the map camera's `live_path` attribute, so this works without setup from the moment the card is open. The camera has attributes only once the add-on has the robot's saved map; until then, with the package below, the card asks the route for the path every 15 s while the robot cleans. With the package [docs/ha/mova_map_path.yaml](../docs/ha/mova_map_path.yaml) it also fetches the whole path after a reload, and a menu in the footer picks a past clean to show its path, from the history map the robot uploads after each clean, with what it did, its area and time. A clean whose history map is encrypted or missing shows "No path for that clean". With an add-on older than the attribute, the card draws the robot positions it sees instead. The robot does not report its travel between rooms as path (a MOVA S70 sends nothing while it drives to the room it was sent to), so the card draws none either. Whatever the setup, the footer now names what the robot does ("Vacuuming", "Mopping") where it said "Cleaning".
 
 ## Config
 

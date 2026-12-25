@@ -20,6 +20,10 @@ of the same project: the top-level keys of a map edit (rule R13) and the shape o
 `custom_components/dreame_vacuum/dreame/types.py`, and its pixel layouts, room boxes and room
 names from `custom_components/dreame_vacuum/dreame/map.py` of the same project.
 
+`mova_local/forward.py` takes protocol facts only, no code, from `custom_components/dreame_vacuum/dreame/map.py`
+and `custom_components/dreame_vacuum/dreame/types.py` of the same project: the path tokens of the tail key `tr`
+(`PathType`) and the shape of `laser_obstacle` entries.
+
 Licence text (verbatim):
 
 ```

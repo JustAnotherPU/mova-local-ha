@@ -1,5 +1,6 @@
 """Robot `/status/` pushes to the integration's status topic (PROTOCOL §4.4 step 6, §4.5): uid rewrite,
-map-id rewrite of live frames (6.1), and path collection for the synthetic I-frame.
+map-id rewrite of live frames (6.1), and path collection for the synthetic I-frame, `GET /api/map/path` and the
+tracks of past cleans from the robot's history maps (ENTITIES §6.7).
 
 No generic fan-out (PLAN §1), so this is the only path a robot push takes to the integration: every
 `/status/<DID>/...` publish from the robot session is copied to `/status/<DID>/<UID>/<MODEL>/<REGION>/`,
@@ -9,14 +10,22 @@ import dataclasses
 import itertools
 import json
 import logging
+import os
+import re
 import time
 
-from . import frames
+from . import entities, frames
 
 log = logging.getLogger(__name__)
 
 PATH_FILE = "map_path.txt"  # RULES §2
-PATH_MAX = 30000  # PROTOCOL §4.5 step 4: keep the last 30,000 characters
+PATH_POINTS = 8000  # PROTOCOL §4.5 step 4: points kept; past it the oldest tenth goes, whole tokens only
+TAIL_POINTS = 40  # newest points in the camera's `live_path` attribute (ENTITIES §6.7)
+OBSTACLES_MAX = 50  # laser_obstacle entries served
+TRACK_POINTS = 1500  # per past clean served, after thinning
+_TOKEN = re.compile(r"([MWSLlP])(-?\d{1,9}),(-?\d{1,9})")  # [Tasshack: dreame/map.py, the `tr` parser]; P ours
+PASS_GAP = 300  # s: a task that opens this soon after a "mopping after sweeping" task closed is its mop pass
+STARTS = "SWM"  # a piece starts here: sweep, sweep and mop, mop [Tasshack: types.py PathType]
 
 # inferred (stub): saved-map pixel -> frame-map pixel. The spec gives only "the low 6 bits are the room id"
 # for saved maps [unverified] (PROTOCOL §7) and p >> 2 = room 1..60, 61 unknown, 62 floor, 63 wall for frame
@@ -27,15 +36,30 @@ _SAVED_TO_FRAME = bytes((p & 0x3F) << 2 for p in range(256))
 
 
 class Forward:
-    def __init__(self, broker, store, uid, model, region):
+    def __init__(self, broker, store, uid, model, region, cache=None):
+        """cache: the robot's property cache (robot.cache); the path starts again when a task opens in it."""
         self.broker, self.store, self.uid, self.model, self.region = broker, store, uid, model, region
+        self.cache = cache
         self._ids = itertools.count(1)  # inferred: ids of synthetic pushes; the integration does not match them
         self._saved = (None, None)  # (stat key of upload /9, saved map Frame or None)
         self.live = None  # latest decodable live frame (header source for the synthetic I-frame)
         self._tails = set()  # (frame type, tail key names) already logged (#12)
+        self._task = None  # entities.task_open at the last look; None until the robot's state is known
+        self._completed = None  # when the last cleaning record with completed true came (time.time)
+        self._after = False  # the open task was a "mopping after sweeping" job at some look
+        self.obstacles = []  # [[x, y, type]] of the newest laser_obstacle of this task
         file = store.root / PATH_FILE
-        self.path = file.read_text(errors="replace")[-PATH_MAX:] if file.exists() else ""
+        self._load(file.read_text(errors="replace") if file.exists() else "")
         broker.on_robot_publish(self._on_publish)
+
+    def _load(self, path):
+        """Path text -> self.path, self.points; a new path id (served indexes start at 0 again)."""
+        self.path, self.points, self.base, self._last = path, parse_path(path), 0, None
+        marker = re.search(r"P([0-9]{1,3}),0$", path)  # a pass began and none of its points came yet
+        self._pass = int(marker.group(1)) if marker else None
+        self.path_id = os.urandom(4).hex()
+        if len(self.points) > PATH_POINTS:
+            self._trim()
 
     def topic(self):
         """The integration's one subscription (PROTOCOL §4.2). uid from config only (R7)."""
@@ -47,6 +71,7 @@ class Forward:
         # Match by prefix and DID, never by uid (PROTOCOL §4.2).
         if len(parts) < 3 or parts[0] or parts[1] != "status" or parts[2] != self.broker.did:
             return
+        self._watch_task()  # robot.py registered first: its cache already holds this push
         # inferred: copied even when the robot's topic equals the integration's (no fan-out delivers it otherwise)
         self.broker.send_to_subscribers(self.topic(), self.transform(payload))
 
@@ -136,7 +161,7 @@ class Forward:
         return found
 
     def _collect(self, text):
-        """PROTOCOL §4.5 step 4: append the frame tail's `tr` to the persisted path unless it already ends with it."""
+        """PROTOCOL §4.5 step 4: append the frame tail's `tr` tokens to the persisted path, once per frame."""
         try:
             frame = frames.decode(text)
         except ValueError:
@@ -146,9 +171,79 @@ class Forward:
         if sig not in self._tails and len(self._tails) < 64:  # #12: which keys carry the room progress; names only
             self._tails.add(sig)
             log.info("live frame type %s, tail keys %r", sig[0], ",".join(sig[1])[:600])
-        tr = _tail(frame).get("tr")  # inferred: padding around the JSON tail is tolerated
-        if isinstance(tr, str) and tr and not self.path.endswith(tr):
-            self._set_path((self.path + tr)[-PATH_MAX:])
+        tail = _tail(frame)
+        if "laser_obstacle" in tail:  # each frame that has it carries the whole list [Tasshack: map.py]
+            self.obstacles = laser_obstacles(tail["laser_obstacle"])
+        tr = tail.get("tr")  # inferred: padding around the JSON tail is tolerated
+        if not isinstance(tr, str) or not tr or (frame.frame_id, tr) == self._last:
+            return  # the same frame again (a resend, or a map request's reply); equal steps in new frames are kept
+        self._last = frame.frame_id, tr
+        last = self.points[-1] if self.points else None
+        pending = f"P{self._pass},0" if self._pass else ""
+        new = parse_path(pending + tr, last, _kind(self.points, len(self.points) - 1))
+        if not new:
+            return  # nothing to draw (no piece started yet, or no token): the text keeps only what gives points
+        self.points += new
+        self._pass = None
+        self.path += "".join(m.group(0) for m in _TOKEN.finditer(tr))
+        if len(self.points) > PATH_POINTS:
+            self._trim()
+        self._set_path(self.path)
+
+    def _trim(self):
+        """Drop the oldest tenth past PATH_POINTS. The first kept point becomes a piece start of its piece's kind, so
+        no relative step loses its origin, and the text is written again from the points (whole tokens only)."""
+        cut = len(self.points) - PATH_POINTS * 9 // 10
+        n = _pass_of(self.points, cut)
+        first = self.points[cut][:2] + [_kind(self.points, cut)] + ([n] if n > 1 else [])
+        self.points = [first] + self.points[cut + 1:]
+        self.base += cut
+        self.path = encode_path(self.points)
+
+    def _watch_task(self):
+        """A task opens (from idle, as the robot's state says): a new path, however the clean was started (app,
+        schedule, Home Assistant, the integration). Not on the first look after a start: that may be mid-task.
+        A "mopping after sweeping" job runs as two tasks [observed, MOVA S70, fw 4.3.9]: the sweep task ends on the
+        dock with a cleaning record that says completed, and the mop task opens about 20 s later, still on the dock.
+        A task that opens like that (on the dock, within PASS_GAP of such a record, after a task of this path read
+        "mopping after sweeping") is the mop pass: the path goes on with a pass mark instead of starting again.
+        A first look that finds a task open keeps the path only if it can be this task's (written since it began)."""
+        c = self.cache
+        if c is None or ((4, 1) not in c and (4, 7) not in c):
+            return  # nothing read yet: unknown, never a transition
+        now, t = entities.task_open(c), time.time()
+        if self._task is False and now and self._pass is None:  # a pending mark: the state flapped between the passes
+            if self._after and self._completed is not None and t - self._completed < PASS_GAP and entities.on_dock(c) \
+                    and self.points and _pass_of(self.points, len(self.points) - 1) == 1:
+                self._pass = 2  # one mop pass per job
+                self._set_path(self.path + "P2,0")
+            else:
+                self.clear_path()
+        elif self._task is None and now and self.points and "P2,0" not in self.path:
+            minutes = entities.num(c, (4, 2))
+            try:
+                age = t - (self.store.root / PATH_FILE).stat().st_mtime
+            except OSError:
+                age = None
+            if minutes is not None and age is not None and age > 60 * minutes + 600:
+                self.clear_path()  # the add-on was down when this task began: the path is an earlier clean's
+        if now and entities.mode(c) == "mopping_after_sweeping":
+            self._after = True
+        self._task = now
+
+    def path_view(self, since=0, path_id=None, tail=None):
+        """GET /api/map/path and the `live_path` attribute (ENTITIES §6.7): the points from absolute index `since` on
+        when path_id is this path's, else from the first kept point; tail: only the newest that many."""
+        n = self.base + len(self.points)
+        start = since - self.base if path_id == self.path_id and self.base <= since <= n else 0
+        if tail is not None:
+            start = max(start, len(self.points) - tail)
+        return {"id": self.path_id, "from": self.base + start, "n": n, "k": self.scale(self.points),
+                "points": _chunk(self.points, start), "obstacles": self.obstacles}
+
+    def scale(self, points):
+        saved = self.saved_map()
+        return 1 if saved is None else path_scale(saved, points)
 
     def synthetic_iframe(self, now=None):
         """A saved-map I-frame the integration accepts as the current map (HA-INTEGRATION §5.2), or None.
@@ -174,8 +269,18 @@ class Forward:
         return frames.encode(frame)
 
     def clear_path(self):
-        """A new clean starts (action 2/1)."""
+        """A new clean starts (a task opened, _watch_task)."""
+        self._load("")
+        self.obstacles, self._completed, self._after = [], None, False
         self._set_path("")
+
+    def on_event(self, siid, eiid, arguments):
+        """A cleaning record (event 4.1) that says completed: the next task may be this job's mop pass (_watch_task)."""
+        if (siid, eiid) != (4, 1) or not isinstance(arguments, list):
+            return
+        completed = {a.get("piid"): a.get("value") for a in arguments if isinstance(a, dict)}.get(13)
+        if completed == 1 or completed is True:
+            self._completed = time.time()
 
     def _set_path(self, path):
         self.path = path
@@ -187,6 +292,7 @@ class Forward:
 
     def push_properties(self, items):
         """PROTOCOL §4.4 step 6: valid get_properties values (code 0, siid not 6) as one properties_changed push."""
+        self._watch_task()
         did = self.broker.did
         params = [{"did": did, "siid": it["siid"], "piid": it["piid"], "value": it["value"]}
                   for it in items if isinstance(it, dict) and it.get("code") == 0 and "value" in it
@@ -197,6 +303,152 @@ class Forward:
         # Envelope as the robot's own pushes (PROTOCOL §4.3): numeric did at the top, string did in params.
         msg = {"id": n, "did": int(did), "data": {"id": n, "method": "properties_changed", "params": params}}
         self.broker.send_to_subscribers(self.topic(), json.dumps(msg, separators=(",", ":")).encode())
+
+
+def parse_path(text, last=None, kind="S"):
+    """`tr` tokens as points: [x, y, kind] where a piece starts (S sweep, W sweep and mop, M mop: the robot did not
+    draw from the point before), [x, y] for a line to the point. `L` is relative to the point before it; `l` is
+    absolute and continues the line, also across frames [Tasshack: dreame/map.py; observed on a MOVA V50:
+    `S-6167,238l-6171,1745L12,53`]. last: the point the text goes on from. Lines before the first piece start have
+    nothing to draw from and are dropped; units as sent (path_scale). `P<n>,0` is this add-on's own mark (never
+    sent by the robot; the integration's parser skips it): the next point starts pass n of the job, as
+    [x, y, kind, n]. kind: the kind of the piece `last` belongs to."""
+    out, prev, piece, mark = [], last, last is not None, None
+    for op, a, b in _TOKEN.findall(text or ""):
+        a, b = int(a), int(b)
+        if op == "P":
+            mark = a if 1 < a < 1000 else None
+            continue
+        if op == "L":
+            if prev is None:
+                continue
+            a, b = prev[0] + a, prev[1] + b
+        kind = op if op in STARTS else kind
+        prev = [a, b, op] if op in STARTS else [a, b]
+        piece = piece or op in STARTS
+        if piece:
+            if mark:
+                prev, mark = [a, b, kind, mark], None
+            out.append(prev)
+    return out
+
+
+def encode_path(points):
+    """parse_path's points as `tr` text: piece starts absolute, lines as `L` steps."""
+    out, prev = [], None
+    for p in points:
+        if len(p) == 4:
+            out.append(f"P{p[3]},0")
+        if len(p) >= 3 or prev is None:
+            out.append(f"{p[2] if len(p) >= 3 else 'S'}{p[0]},{p[1]}")
+        else:
+            out.append(f"L{p[0] - prev[0]},{p[1] - prev[1]}")
+        prev = p
+    return "".join(out)
+
+
+def _kind(points, i):
+    """The kind of the piece point i belongs to."""
+    return next((p[2] for p in reversed(points[:i + 1]) if len(p) >= 3), "S")
+
+
+def _pass_of(points, i):
+    """The pass of the job point i belongs to (1 before any pass mark)."""
+    return next((p[3] for p in reversed(points[:i + 1]) if len(p) == 4), 1)
+
+
+def _chunk(points, start):
+    """points[start:]; a first point that continues a line carries its piece's kind in lower case, so a reader who
+    missed the points before it can still start a piece there."""
+    out = points[start:]
+    if out and len(out[0]) == 2:
+        n = _pass_of(points, start)
+        out = [out[0] + [_kind(points, start).lower()] + ([n] if n > 1 else [])] + out[1:]
+    return out
+
+
+def path_scale(saved, points):
+    """1 or 10: the factor that puts more path points inside the saved map (mm). inferred: other integrations read
+    the units as cm; either unit then draws in the right place."""
+    x0, y0 = saved.left, saved.top
+    x1, y1 = x0 + saved.width * saved.grid_size, y0 + saved.height * saved.grid_size
+    pts = points[::max(1, len(points) // 400)]
+
+    def inside(k):
+        return sum(x0 <= p[0] * k <= x1 and y0 <= p[1] * k <= y1 for p in pts)
+    return 10 if inside(10) > inside(1) else 1
+
+
+def _simplify(points, tol):
+    """Ramer-Douglas-Peucker: drop points closer than tol to the line between their neighbours."""
+    if len(points) < 3:
+        return list(points)
+    keep, stack = {0, len(points) - 1}, [(0, len(points) - 1)]
+    while stack:
+        i, j = stack.pop()
+        (ax, ay), (bx, by) = points[i][:2], points[j][:2]
+        dx, dy, far, at = bx - ax, by - ay, -1.0, None
+        norm = (dx * dx + dy * dy) ** 0.5
+        for k in range(i + 1, j):
+            px, py = points[k][:2]
+            d = abs(dy * (px - ax) - dx * (py - ay)) / norm if norm else ((px - ax) ** 2 + (py - ay) ** 2) ** 0.5
+            if d > far:
+                far, at = d, k
+        if at is not None and far > tol:
+            keep.add(at)
+            stack += [(i, at), (at, j)]
+    return [points[k] for k in sorted(keep)]
+
+
+def thin_path(points, limit, tol=10):
+    """points thinned piece by piece to at most limit (pieces keep their start and end), tol doubling as needed."""
+    pieces, cur = [], []
+    for p in points:
+        if len(p) >= 3 and cur:
+            pieces.append(cur)
+            cur = []
+        cur.append(p)
+    pieces += [cur] if cur else []
+    while True:
+        out = [p for piece in pieces for p in _simplify(piece, tol)]
+        # ponytail: with very many pieces (above about limit / 2) thinning cannot reach the limit and the newest
+        # points are kept; merge short pieces first if real tracks ever lose their start
+        if len(out) <= limit or tol > 100000:
+            return _chunk(out, len(out) - limit) if len(out) > limit else out
+        tol *= 2
+
+
+def history_track(frame):
+    """(points thinned to TRACK_POINTS, k, obstacles) of a history map (the frame a cleaning record names, event 4.1
+    piid 9): its tail carries that clean's whole `tr` and `laser_obstacle` [observed, MOVA S70 Roller, fw 4.3.9].
+    None when it has no path."""
+    tail = _tail(frame)
+    tr = tail.get("tr")
+    points = parse_path(tr) if isinstance(tr, str) else []
+    if not points:
+        return None
+    points = thin_path(points, TRACK_POINTS)
+    return points, path_scale(frame, points), laser_obstacles(tail.get("laser_obstacle"))
+
+
+def laser_obstacles(value):
+    """laser_obstacle entries `[x, y, type, possibility?, id?]` [Tasshack: map.py], or `[x, y]` [observed in the
+    history maps of a MOVA S70], as [[x, y, type]] (ints; type None when the entry has none); entries that do not
+    parse are skipped. type is the robot's obstacle type number, unchecked."""
+    out = []
+    for e in value if isinstance(value, list) else ():
+        if not isinstance(e, list) or len(e) < 2:
+            continue
+        try:
+            x, y, *kind = (int(float(v)) for v in e[:3])
+        except (TypeError, ValueError, OverflowError):
+            continue
+        kind = kind[0] if kind else None
+        if abs(x) < 10 ** 7 and abs(y) < 10 ** 7 and (kind is None or 0 <= kind < 2 ** 31):
+            out.append([x, y, kind])
+        if len(out) >= OBSTACLES_MAX:
+            break
+    return out
 
 
 def _tail(frame):

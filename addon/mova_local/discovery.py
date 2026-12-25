@@ -23,6 +23,7 @@ from . import say
 from . import extras as x
 from . import voices as v
 from .broker import RobotOffline
+from .forward import TAIL_POINTS
 from .guard import INTERNAL, Denied
 from .robot import RobotError
 from .tables import ACTIONS, PROPERTIES
@@ -410,7 +411,10 @@ class Discovery:
             name, attributes = mapimg.current_room_sensor(saved, live, dock)
             room = None if name is None else (attributes["room_id"], name)
             segments = mapimg.vacuum_attributes(saved, live, dock, task)
-            out[f"{base}/camera/map/attributes"] = _json(mapimg.camera_attributes(saved, live, dock, task))
+            attributes = mapimg.camera_attributes(saved, live, dock, task)
+            if self.forward is not None:  # the newest points only (ENTITIES §6.7); the rest from GET /api/map/path
+                attributes["live_path"] = self.forward.path_view(tail=TAIL_POINTS)
+            out[f"{base}/camera/map/attributes"] = _json(attributes)
             if len(saved.png) <= IMAGE_MAX:  # the session's sent-dedupe publishes it again only when the bytes change
                 out[f"{base}/camera/map/image"] = saved.png
                 out[f"{base}/avail/map"] = b"online"

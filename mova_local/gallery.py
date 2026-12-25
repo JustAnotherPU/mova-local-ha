@@ -131,15 +131,15 @@ def wifi_from_saved(saved_map):
 
 
 def history_list(events):
-    """[(time, object or None, reason or None)] from stored 4.1 events, newest first."""
+    """[(time, object or None, reason or None, {piid: value})] from stored 4.1 events, newest first."""
     out = []
     for ev in events:
         args = ev.get("arguments") if isinstance(ev, dict) else None
-        name = next((a.get("value") for a in args if isinstance(a, dict) and a.get("piid") == HISTORY_FILE), None) \
-            if isinstance(args, list) else None
+        args = {a.get("piid"): a.get("value") for a in args if isinstance(a, dict)} if isinstance(args, list) else {}
+        name = args.get(HISTORY_FILE)
         if isinstance(name, str) and len(name) > 1:
             obj, _, key = name.partition(",")
-            out.append((ev.get("t"), None if key else obj, "encrypted" if key else None))
+            out.append((ev.get("t"), None if key else obj, "encrypted" if key else None, args))
     return out[:HISTORY_MAX]
 
 
@@ -241,8 +241,22 @@ class Gallery:
         return history_list(self.store.read_events(siid=HISTORY_EVENT[0], eiid=HISTORY_EVENT[1]))
 
     def _history_frame(self, item):
-        _t, obj, reason = item
+        obj, reason = item[1], item[2]
         return (None, reason) if reason else self._stored_frame(obj)
+
+    def history(self):
+        """The history maps for GET /api/map/path: [(start, item, stored)], newest first. start: the record's start
+        time (piid 8), else the event's time; item: a _history() entry for _history_frame; stored: not encrypted and
+        its upload is on disk (not decoded here: that waits for the request)."""
+        out = []
+        for item in self._history():
+            try:
+                path = self.store.resolve_upload(item[1].lstrip("/")) if item[1] else None
+                stored = path is not None and path.is_file() and not path.name.endswith(".part")
+            except (ValueError, OSError):
+                stored = False
+            out.append((item[3][8] if type(item[3].get(8)) is int else item[0], item, stored))
+        return out
 
     # ---- routes ----
 

@@ -70,6 +70,20 @@ def test_camera_config_image_once_and_pose_attributes(tls_files, tmp_path):
     run(go())
 
 
+def test_live_path_attribute_carries_the_newest_points(tls_files, tmp_path, monkeypatch):
+    monkeypatch.setattr(discovery, "TAIL_POINTS", 2)
+    save(tmp_path)
+
+    async def go():
+        async with ha_ctx(tls_files, tmp_path, **SHADOW) as (ha, (app, c, aport, bport)):
+            await live(c, IN_B, {"tr": "S-900,-400L10,0L10,0", "laser_obstacle": [[-800, -400, 128, 0.5]]})
+            await ha.until(lambda: json.loads(ha.retained.get(ATTRS, b"{}")).get("live_path", {}).get("n") == 3)
+            lp = json.loads(ha.retained[ATTRS])["live_path"]
+            assert lp["points"] == [[-890, -400, "s"], [-880, -400]] and lp["from"] == 1 and lp["k"] == 1
+            assert lp["obstacles"] == [[-800, -400, 128]] and lp["id"] == app.forward.path_id
+    run(go())
+
+
 def test_image_again_only_when_the_picture_changes(tls_files, tmp_path):
     save(tmp_path)
     bigger_b = ROWS[:3] + [".Aaa#bbb."] + ROWS[4:]

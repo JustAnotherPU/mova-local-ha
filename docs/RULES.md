@@ -228,7 +228,7 @@ The `tx_*` triple, `advertise_host`, `device_ip`, `camera_pin`, `dns` and the TL
 | `secrets/album_rsa.pem` | the add-on's RSA key for the 14/1 exchange (0600) |
 | `secrets/album_key_reply` | the robot's sealed 14/1 reply, stored before it is decrypted (0600) |
 | `secrets/album_file_key` | the robot's album file key, once obtained (0600, never logged) |
-| `map_path.txt` | collected path |
+| `map_path.txt` | collected path of the current or last clean (ENTITIES §6.7) |
 | `device_id` | if learned, not configured |
 | `live/` | HLS segments, throwaway |
 | `setup.json` | values the setup page manages (0600) |

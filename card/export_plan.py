@@ -5,7 +5,12 @@
     python3 card/export_plan.py --self-check
 
 Output (JSON, one line): map_id, rooms [{id, name, type, material, direction, poly [[x, y, wall_type]...],
-label [x, y]}], doors [[x0, y0, x1, y1]], furniture [{id, type, name, room, x, y, w, h, angle}], charger {x, y, a}.
+label [x, y]}], doors [[x0, y0, x1, y1]], furniture [{id, type, name, room, x, y, w, h, angle}], charger {x, y, a},
+no_go and no_mop [[x0, y0, x1, y1]], virtual_walls [[x0, y0, x1, y1]], blocked {grid, left, top, runs [[row, x0,
+x1]]} (the floor the plan draws but the robot does not reach; absent with an add-on that does not send it), carpet
+(the same for the cells the saved map marks as carpet) and rugs [[x0, y0, x1, y1]] (carpets added in the app and the boxes of
+those the robot found). The number
+of blocked and carpet cells goes to stderr, so an export shows whether the robot marks any.
 All coordinates are robot millimetres. wall_type is the type of the wall from that vertex to the next one
 (1 = outer wall, 0 = inner wall), as the robot reports it in floor_plan.
 """
@@ -34,7 +39,15 @@ def export(api_map, api_rooms):
                  for f in api_map.get("furniture", []) if not f.get("hidden")]
     ch = api_map.get("charger") or {}
     return {"map_id": api_map["map_id"], "rooms": rooms, "doors": doors, "furniture": furniture,
-            "charger": {k: ch.get(k) for k in ("x", "y", "a")} if ch else None}
+            "charger": {k: ch.get(k) for k in ("x", "y", "a")} if ch else None,
+            "no_go": api_map.get("no_go") or [], "no_mop": api_map.get("no_mop") or [],
+            "virtual_walls": api_map.get("walls") or [],
+            "rugs": [c["box"] for c in api_map.get("carpets") or [] if c.get("box")] + (api_map.get("carpets_found") or []),
+            **{k: api_map[k] for k in ("blocked", "carpet") if k in api_map}}
+
+
+def cells(part):
+    return sum(r[2] - r[1] for r in (part or {}).get("runs", []))
 
 
 def self_check():
@@ -44,11 +57,20 @@ def self_check():
              {"x0": 10, "y0": 0, "x1": 10, "y1": 10, "raw": {"type": 0}},
              {"x0": 10, "y0": 10, "x1": 0, "y1": 0, "raw": {"type": 0}}]}], "doors": []},
          "furniture": [{"id": 4, "type": 2, "name": "Bed", "room": 1, "x": 1, "y": 2, "w": 3, "h": 4, "angle": 90,
-                        "hidden": False}], "charger": {"x": 1, "y": 2, "a": 3}}
+                        "hidden": False}], "charger": {"x": 1, "y": 2, "a": 3},
+         "no_go": [[1, 2, 3, 4]], "walls": [[0, 0, 5, 0]],
+         "blocked": {"grid": 50, "left": -100, "top": 0, "runs": [[0, 1, 2]]},
+         "carpet": {"grid": 50, "left": -100, "top": 0, "runs": [[3, 1, 4]]},
+         "carpets": [{"id": 1, "box": [0, 0, 5, 5]}, {"id": 2, "box": None}], "carpets_found": [[1, 1, 2, 2]]}
     p = export(m, {"rooms": [{"id": 1, "material": 2, "direction": 0}]})
     assert p["rooms"][0]["poly"] == [[0, 0, 1], [10, 0, 0], [10, 10, 0]], p
     assert p["rooms"][0]["material"] == 2 and p["rooms"][0]["label"] == [5, 5]
     assert p["furniture"][0]["id"] == 4 and p["charger"] == {"x": 1, "y": 2, "a": 3}
+    assert p["no_go"] == [[1, 2, 3, 4]] and p["no_mop"] == [] and p["virtual_walls"] == [[0, 0, 5, 0]]
+    assert cells(p["blocked"]) == 1 and cells(p["carpet"]) == 3 and p["rugs"] == [[0, 0, 5, 5], [1, 1, 2, 2]]
+    del m["no_go"], m["walls"], m["blocked"], m["carpet"], m["carpets"], m["carpets_found"]  # an older add-on
+    p = export(m, {"rooms": []})
+    assert p["no_go"] == [] and p["virtual_walls"] == [] and "blocked" not in p and "carpet" not in p and p["rugs"] == []
     print("self-check ok")
 
 
@@ -57,6 +79,9 @@ if __name__ == "__main__":
         self_check()
     elif len(sys.argv) == 3:
         with open(sys.argv[1]) as a, open(sys.argv[2]) as b:
-            print(json.dumps(export(json.load(a), json.load(b)), separators=(",", ":")))
+            plan = export(json.load(a), json.load(b))
+        print(json.dumps(plan, separators=(",", ":")))
+        print(f"blocked cells: {cells(plan.get('blocked'))}, carpet cells: {cells(plan.get('carpet'))}, "
+              f"rugs: {len(plan['rugs'])}", file=sys.stderr)
     else:
         sys.exit(__doc__)

@@ -534,7 +534,7 @@ def from_frame(frame):
         tail = None
     ids = None
     if frame.frame_type == ord("I") and frame.width * frame.height:
-        room, _ = mapimg.decode_cells(frame.pixels, mapimg.layout_for(tail if isinstance(tail, dict) else {}))
+        room, _ = mapimg.decode_cells(frame.pixels, mapimg.layout_for(tail if isinstance(tail, dict) else {}, frame))
         # a docked robot's frame after a map edit has no room pixels but a full cleanset: rooms come from the tail
         ids = {i for i in set(room) if 1 <= i <= 63} or None
     model = decode(tail, ids)
