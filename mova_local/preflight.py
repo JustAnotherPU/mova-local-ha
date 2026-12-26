@@ -84,6 +84,8 @@ class Context:
     dns_overrides: dict = dataclasses.field(default_factory=dict)  # name -> expected answer instead of expected_ip
     cert_file: str = ""
     key_file: str = ""
+    api_cert_file: str = ""  # "" = the API has no pair of its own, nothing to check
+    api_key_file: str = ""
     broker_stats: object = None
     mqtt_probe: object = None
     entity_owner: object = None
@@ -375,10 +377,9 @@ def _iso(ts):
     return datetime.datetime.fromtimestamp(ts, datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-async def check_certificate(cert_file, key_file, now=None):
+async def check_certificate(cert_file, key_file, now=None, rid="certificate"):
     """Both PEM files parse, the key belongs to the first certificate, the certificate is in its validity period
     when the standard library can read it. Never reads anything into the result but codes and dates."""
-    rid = "certificate"
 
     def fail(outcome, msg, **detail):
         return Result(rid, False, outcome, msg, detail)
@@ -537,8 +538,10 @@ async def run_all(ctx):
     if ctx.dns_names:
         jobs.append(("dns", check_dns(ctx.resolver or default_gateway(), ctx.dns_names, ctx.expected_ip or ctx.advertise_host,
                                       port=ctx.dns_port, timeout=ctx.dns_timeout, overrides=ctx.dns_overrides)))
-    jobs += [("certificate", check_certificate(ctx.cert_file, ctx.key_file)),
-             ("robot", check_robot(ctx.broker_stats, wait=ctx.robot_wait, broker_port=ctx.broker_port,
+    jobs.append(("certificate", check_certificate(ctx.cert_file, ctx.key_file)))
+    if ctx.api_cert_file:
+        jobs.append(("api_certificate", check_certificate(ctx.api_cert_file, ctx.api_key_file, rid="api_certificate")))
+    jobs += [("robot", check_robot(ctx.broker_stats, wait=ctx.robot_wait, broker_port=ctx.broker_port,
                                    vendor_port=ctx.vendor_port, vendor=ctx.vendor)),
              ("ha_mqtt", check_ha_mqtt(ctx.mqtt_probe))]
     jobs.append(("entity_ids", check_entity_ids(ctx.entity_owner) if ctx.entity_id_check else skipped_entity_ids()))

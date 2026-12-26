@@ -10,7 +10,8 @@ REQUIRED = {"advertise_host": "203.0.113.10", "tls_cert_file": "/ssl/placeholder
             "tls_key_file": "/ssl/placeholder/key.pem"}  # PHASE2 D1: optional now, kept as the usual set
 OPTIONAL_STRINGS = ["device_id", "device_uid", "mac", "device_ip", "mqtt_host", "mqtt_username",
                     "mqtt_password", "camera_pin", "rt_url", "tx_product_key", "tx_device_name",
-                    "tx_device_secret", "advertise_host", "tls_cert_file", "tls_key_file", "hub_passthrough"]
+                    "tx_device_secret", "advertise_host", "tls_cert_file", "tls_key_file", "hub_passthrough",
+                    "api_tls_cert_file", "api_tls_key_file"]
 
 
 def write(tmp_path, options):
@@ -57,6 +58,14 @@ def test_d1_first_start_without_options(tmp_path):
     """PHASE2 D1: advertise_host and the TLS files are optional; empty means setup mode (slice W)."""
     cfg = load(write(tmp_path, {}))
     assert (cfg.advertise_host, cfg.tls_cert_file, cfg.tls_key_file) == ("", "", "")
+
+
+@pytest.mark.parametrize("one", ["api_tls_cert_file", "api_tls_key_file"])
+def test_api_tls_pair_is_both_or_neither(tmp_path, one):
+    with pytest.raises(ConfigError, match="api_tls_cert_file, api_tls_key_file: set both or neither"):
+        load(write(tmp_path, {**REQUIRED, one: "/ssl/api.pem"}))
+    cfg = load(write(tmp_path, {**REQUIRED, "api_tls_cert_file": "/ssl/api.pem", "api_tls_key_file": "/ssl/api.key"}))
+    assert (cfg.api_tls_cert_file, cfg.api_tls_key_file) == ("/ssl/api.pem", "/ssl/api.key")
 
 
 def test_phase2_options_defaults(tmp_path):

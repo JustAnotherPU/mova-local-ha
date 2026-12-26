@@ -36,6 +36,8 @@ class Config:
     integration_host: str = _opt("str?", "")  # "" = advertise_host; the broker host the integration is given
     tls_cert_file: str = _opt("str?", "")
     tls_key_file: str = _opt("str?", "")
+    api_tls_cert_file: str = _opt("str?", "")  # the API's own pair; both empty = the pair above
+    api_tls_key_file: str = _opt("str?", "")
     # robot and integration identity
     device_id: str = _opt("str?", "")
     device_uid: str = _opt("str?", "")
@@ -254,6 +256,8 @@ def load(path="/data/options.json") -> Config:
             errors.append(f"{name}: must be empty or an IPv4 address")
         elif name == "dns_check_resolver" and values.get(name) and not _unicast(values[name]):
             errors.append(f"{name}: must be the address of a DNS server on the LAN")  # the robot asks it
+    if bool(values.get("api_tls_cert_file")) != bool(values.get("api_tls_key_file")):
+        errors.append("api_tls_cert_file, api_tls_key_file: set both or neither")
     passthrough = values.get("hub_passthrough")
     if passthrough and not ((m := _HOST_PORT.fullmatch(passthrough)) and 1 <= int(m.group(1)) <= 65535):
         errors.append("hub_passthrough: must be empty or host:port")

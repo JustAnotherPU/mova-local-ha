@@ -152,8 +152,10 @@ Option names are proposals. Defaults are the values that work for this robot.
 ### TLS
 | Option | Type | Default | Purpose |
 |---|---|---|---|
-| `tls_cert_file` | str? | `""` | PEM chain for the broker and the API; user-supplied, outside the repo (PROTOCOL.md §3) |
+| `tls_cert_file` | str? | `""` | PEM chain for the broker, and for the API unless it has its own pair; user-supplied, outside the repo (PROTOCOL.md §3) |
 | `tls_key_file` | str? | `""` | matching private key; user-supplied. Both empty (and none uploaded on the setup page) = setup mode: only the web port, the checks and the DNS run |
+| `api_tls_cert_file` | str? | `""` | PEM chain for the API on `api_port` only, for example from the user's own CA (HA-INTEGRATION.md §9.1). Never shown to the robot. Read only with `integration_api` on |
+| `api_tls_key_file` | str? | `""` | matching private key. Both empty = the API uses `tls_cert_file` and `tls_key_file`; only one set = configuration error |
 
 ### HA MQTT discovery (optional)
 | Option | Type | Default | Purpose |

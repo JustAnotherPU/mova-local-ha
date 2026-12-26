@@ -365,7 +365,8 @@ async def run_preflight(app):
         advertise_host=cfg.advertise_host, broker_port=cfg.broker_port, vendor_port=cfg.vendor_broker_port,
         entity_id_check=cfg.entity_id_check, ports=[p for p in app.ports if (p[0], p[1]) not in app.held],
         bind_host=cfg.bind_host, dns_names=dns_names(cfg), dns_overrides=dns_overrides(cfg), cert_file=cfg.tls_cert_file,
-        key_file=cfg.tls_key_file, resolver=cfg.dns_check_resolver or None, vendor=cfg.vendor,
+        key_file=cfg.tls_key_file, api_cert_file=cfg.api_tls_cert_file if cfg.integration_api else "",
+        api_key_file=cfg.api_tls_key_file, resolver=cfg.dns_check_resolver or None, vendor=cfg.vendor,
         broker_stats=None if app.setup_mode else BrokerStats(app), mqtt_probe=mqtt_probe(cfg),
         entity_owner=entity_owners(app), hub=HubCheck(app) if app.hub is not None else None)
     busy = app.camera.viewers > 0
@@ -588,6 +589,9 @@ async def start(cfg, root, host=None):
         log.warning("entity_id_check is off: entity ids are published without asking Home Assistant (E13)")
     setup_mode = not (cfg.tls_cert_file and cfg.tls_key_file)
     tls = None if setup_mode else tls_context(cfg.tls_cert_file, cfg.tls_key_file)  # raises before anything listens
+    api_tls = tls
+    if not setup_mode and cfg.integration_api and cfg.api_tls_cert_file:
+        api_tls = tls_context(cfg.api_tls_cert_file, cfg.api_tls_key_file)
     if not cfg.advertise_host:
         cfg = dataclasses.replace(cfg, advertise_host=await find_advertise_host())
         log.info("advertise_host not set: using %s (confirm it on the setup page)", cfg.advertise_host or "none")
@@ -676,7 +680,7 @@ async def start(cfg, root, host=None):
         await broker.start(where["broker"], cfg.broker_port, tls)  # R11: listen on the robot's port directly
         app.held.add((cfg.broker_port, "tcp"))
         if cfg.integration_api:  # C3: no 13267 while it is off
-            app.api_server = await cloud_api.serve(where["api"], cfg.api_port, app.api, tls)
+            app.api_server = await cloud_api.serve(where["api"], cfg.api_port, app.api, api_tls)
             app.held.add((cfg.api_port, "tcp"))
         app.uploads_handler = uploads.Uploads(store, cfg.device_ip, vault=vault, on_frame=take_frame)
         app.uploads_router = uploads.Router(app.uploads_handler)

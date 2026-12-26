@@ -3,6 +3,7 @@ import asyncio
 import base64
 import os
 import signal
+import ssl
 from types import SimpleNamespace
 
 from mova_local import __main__ as entry
@@ -199,6 +200,28 @@ def test_integration_api_off_keeps_13267_closed(tls_files, tmp_path):
         finally:
             await entry.stop(app)
     run(go())
+
+
+@pytest.mark.parametrize("own_pair", [True, False])
+def test_the_api_presents_its_own_certificate_when_set(tls_files, api_tls_files, tmp_path, own_pair):
+    def served(server):
+        return ssl.get_server_certificate(("127.0.0.1", server.sockets[0].getsockname()[1]))
+
+    def pem(path):
+        with open(path) as f:
+            return f.read()
+
+    async def go():
+        kw = dict(api_tls_cert_file=api_tls_files[0], api_tls_key_file=api_tls_files[1]) if own_pair else {}
+        app = await entry.start(wcfg(tls_files, integration_api=True, **kw), tmp_path, "127.0.0.1")
+        try:
+            assert await asyncio.to_thread(served, app.broker._server) == pem(tls_files[0])
+            assert await asyncio.to_thread(served, app.api_server) == pem((api_tls_files if own_pair else tls_files)[0])
+            ctx, results = await entry.run_preflight(app)
+            assert ("api_certificate" in [r["id"] for r in results]) is own_pair
+        finally:
+            await entry.stop(app)
+    run(go(), 60)
 
 
 def test_hub_dns_and_rt_url_default_and_stop_order(tls_files, tmp_path, fakes, monkeypatch):

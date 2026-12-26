@@ -40,8 +40,7 @@ def voice_folder(tmp_path_factory, monkeypatch):
     return folder
 
 
-@pytest.fixture(scope="session")
-def tls_files(tmp_path_factory):
+def _tls_pair(tmp_path_factory):
     openssl = shutil.which("openssl")
     if openssl is None:
         pytest.skip("openssl CLI not available to make a throwaway test certificate")
@@ -51,6 +50,16 @@ def tls_files(tmp_path_factory):
                     "-nodes", "-keyout", str(key), "-out", str(cert), "-days", "1", "-subj", "/CN=test-only"],
                    check=True, capture_output=True)
     return str(cert), str(key)
+
+
+@pytest.fixture(scope="session")
+def tls_files(tmp_path_factory):
+    return _tls_pair(tmp_path_factory)
+
+
+@pytest.fixture(scope="session")
+def api_tls_files(tmp_path_factory):
+    return _tls_pair(tmp_path_factory)
 
 
 def client_ssl():

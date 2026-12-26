@@ -58,7 +58,7 @@ None of these may be exposed to the internet.
 
 - Robot to MQTT broker: the robot verifies the server chain against a private vendor root and does not check hostname or EKU [unverified].
 - The robot pins that vendor root: a chain under any other CA, even with the same subject names, is refused [observed fw 4.3.9, PLAN §4 slice 0]. This repo does not contain, name or describe the vendor chain.
-- The HA integration's own TLS client accepts either a chain to that same embedded private root (when `private_ca=True`) or a public chain with a matching hostname [Tasshack: protocol.py:162-206]. It uses `private_ca=True` for MQTT [Tasshack: protocol.py:691-696], and for HTTP only with our local patch [observed].
+- The HA integration's own TLS client accepts either a chain to that same embedded private root (when `private_ca=True`) or a public chain with a matching hostname [Tasshack: protocol.py:162-206]. It uses `private_ca=True` for MQTT [Tasshack: protocol.py:691-696], and for HTTP only with our local patch [observed]. Only the integration dials 13267, so the API can have a certificate of its own (`api_tls_cert_file`, HA-INTEGRATION.md §9.1).
 - Robot to HTTPS upload: the robot checks the upload certificate against its public CA bundle and aborts with TLS alert 48 (unknown_ca). Hence the plain-HTTP upload port [unverified].
 
 Consequence for a publishable product: the vendor-derived key cannot ship in our repo. The add-on must load its broker and API certificate and key from user-supplied files (config option, see RULES.md). Users supply a chain their robot accepts; this repo does not say how to obtain one (PLAN.md §4).

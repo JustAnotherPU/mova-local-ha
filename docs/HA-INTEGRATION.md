@@ -10,7 +10,7 @@ The integration's side is documented from Tasshack `dreame_vacuum` itself.
 - Account type: MOVA. Country/region: `eu`. Username and password: anything; the add-on accepts every login [unverified].
 - DNS: `eu.iot.mova-tech.com` → `<HA_IP>`; the integration calls `https://eu.iot.mova-tech.com:13267/...` [observed].
 - The integration connects its own MQTT client to the `bindDomain` (`host:port`) from the device record (§3.3) [Tasshack: protocol.py:1114, 1135-1160]. Since v2.0.4 it takes only the port from `bindDomain` and connects to `app.mt.<REGION>.iot.mova-tech.com` (`.iot.dreame.tech` for account type Dreame). Since v2.0.5 it resolves that name over Alibaba's HTTP DNS (`https://223.6.6.6/resolve`) and falls back to the system resolver only when that fails (PROTOCOL.md §1) [Tasshack v2.0.5: protocol.py:1179-1203].
-- Two local patches to the integration are currently needed (§9).
+- Two local patches to the integration are currently needed (§9); a certificate of its own for the API replaces the first (§9.1).
 
 ## 2. HTTP conventions
 
@@ -254,8 +254,43 @@ The app keeps consent and UI flags server-side [unverified]. The integration rea
 
 Stock Tasshack does not work against a local cloud without changes. Publish only our patch, never the integration itself. Both patches are lost on every integration update [unverified].
 
-1. HTTP TLS: the HTTP client must accept the private root, like the MQTT client already does. Today: `private_ca=True` on the HTTP socket at Tasshack `protocol.py`:781 [observed]. Without it login fails with "leaf server certificate has no subjectAltName" [unverified]. If the product moves to its own CA (open question 1), this patch becomes "trust this extra CA file" for both MQTT and HTTP.
+1. HTTP TLS (not needed with §9.1): the HTTP client must accept the private root, like the MQTT client already does. Today: `private_ca=True` on the HTTP socket at Tasshack `protocol.py`:781 [observed]. Without it login fails with "leaf server certificate has no subjectAltName" [unverified]. If the product moves to its own CA (open question 1), this patch becomes "trust this extra CA file" for both MQTT and HTTP.
 2. Obstacle JPEG: return the device file as-is when it starts with `FF D8 FF` (Tasshack `map.py`, `get_obstacle_image`, 2 lines after the `get_device_file` call) [observed]. Not needed if the add-on encrypts (§7).
+
+### 9.1 A certificate for the API instead of patch 1
+
+Without `private_ca` the integration's HTTP client accepts a certificate that matches the API host name and leads to a CA in Home Assistant's `certifi` file [Tasshack v2.0.5: protocol.py:162-206]. So the API can use a certificate from your own CA. This pair is only for 13267: the robot refuses it, so `tls_cert_file` and `tls_key_file` stay as they are.
+
+1. Make the CA and the certificate. Use your region, and `iot.dreame.tech` for `vendor: dreame`. The name constraint keeps the CA from vouching for any other domain.
+
+   ```sh
+   DOMAIN=iot.mova-tech.com
+   HOST=eu.$DOMAIN
+
+   openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -keyout ca-key.pem -out ca.pem \
+     -subj "/CN=mova-local API CA" -addext "keyUsage=critical,keyCertSign,cRLSign" \
+     -addext "nameConstraints=critical,permitted;DNS:$DOMAIN"
+
+   printf '%s\n' "basicConstraints=critical,CA:FALSE" "subjectAltName=DNS:$HOST" \
+     "extendedKeyUsage=serverAuth" "authorityKeyIdentifier=keyid" > api.ext
+   openssl req -new -newkey rsa:2048 -nodes -keyout api-key.pem -out api.csr -subj "/CN=$HOST"
+   openssl x509 -req -in api.csr -CA ca.pem -CAkey ca-key.pem -CAcreateserial -days 3650 \
+     -extfile api.ext -out api.pem
+   ```
+
+   The integration refuses a certificate without `subjectAltName` or `authorityKeyIdentifier`.
+2. Put `api.pem` and `api-key.pem` where the add-on can read them, for example `/ssl/mova_local/`, set `api_tls_cert_file` and `api_tls_key_file` to those paths and restart the add-on. The setup page then lists an `api_certificate` check. It covers the key and the dates, not the host name.
+3. As root in the Home Assistant Core container, append `ca.pem` to the file that `python3 -m certifi` prints, then restart Home Assistant. From the Docker host, with the container's name:
+
+   ```sh
+   (echo; cat ca.pem) | docker exec -i homeassistant sh -c 'cat >> "$(python3 -m certifi)"'
+   docker restart homeassistant
+   ```
+
+   Every Core update replaces that file, so repeat this step after each one. Dreame-local's [`dreame_local_ca`](https://github.com/dwyschka/Dreame-local/tree/main/dreame_local/app/dreame_local_ca) component automates it; it is a third-party project and untested with this add-on.
+4. Keep `ca-key.pem` off Home Assistant and the add-on; neither needs it.
+
+It works when the unpatched integration logs in. `certificate verify failed` in Home Assistant's log means the CA is missing from `certifi` (step 3) or the certificate does not fit (step 1).
 
 ## 10. Other integration facts the add-on must respect
 

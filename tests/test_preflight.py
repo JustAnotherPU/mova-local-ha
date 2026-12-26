@@ -578,6 +578,14 @@ def test_run_all_hub_off_leaves_hub_checks_out():
     json.dumps([r.as_dict() for r in res])
 
 
+def test_run_all_checks_the_api_pair_only_when_set(keys):
+    res = run(pf.run_all(_ctx(cert_file=keys["cert"], key_file=keys["key"], api_cert_file=keys["cert"],
+                              api_key_file=keys["other_key"])))
+    by = {r.id: r for r in res}
+    assert by["certificate"].ok and by["api_certificate"].outcome == "key_mismatch"
+    assert "api_certificate" not in [r.id for r in run(pf.run_all(_ctx(cert_file=keys["cert"], key_file=keys["key"])))]
+
+
 def test_run_all_threads_vendor_into_the_robot_hint():
     res = run(pf.run_all(_ctx(vendor="dreame", broker_stats=_stats())))
     r = next(r for r in res if r.id == "robot")
