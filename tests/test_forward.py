@@ -9,6 +9,7 @@ from conftest import DID, Client, http_request
 from test_cloud_api import INTEGRATION, ROBOT_STATUS, SEND, api, app_ctx, command, ctrl, dumps, reply, run
 from test_frames import inflate, raw_frame, to_text
 
+from mova_local import entities
 from mova_local import forward as fw
 from mova_local.forward import PATH_FILE, encode_path, laser_obstacles, parse_path, thin_path
 from mova_local.store import Store
@@ -237,7 +238,8 @@ def test_a_new_clean_after_a_sweep_pass_is_a_new_job(tmp_path, monkeypatch, case
 
 
 @pytest.mark.parametrize("restart", [False, True])
-@pytest.mark.parametrize("dt, kept", [(20, True), (fw.PASS_GAP, False), (3 * 86400, False)])
+@pytest.mark.parametrize("dt, kept", [(20, True), (fw.PASS_GAP, False), (3 * 86400, False),
+                                      (-86400, False)])  # the clock set back
 def test_a_mop_pass_without_a_point_expires(tmp_path, monkeypatch, dt, kept, restart):
     """The mop task opens and closes without a point: its mark holds for PASS_GAP, then the next task is a new clean."""
     f, cache, task, clock = job(tmp_path, monkeypatch)
@@ -260,6 +262,20 @@ def test_a_mop_pass_without_a_point_expires(tmp_path, monkeypatch, dt, kept, res
     assert f.points[-2:] == ([[50, 50, "S", 2], [51, 50]] if kept else [[50, 50, "S"], [51, 50]])
 
 
+@pytest.mark.parametrize("closed, kept", [(1, True), (fw.PASS_GAP, False), (3 * 86400, False)])
+def test_a_mop_task_may_wait_at_the_dock_longer_than_pass_gap(tmp_path, monkeypatch, closed, kept):
+    """PASS_GAP counts from when the mop task was last seen open, not from when it opened."""
+    f, cache, task, clock = job(tmp_path, monkeypatch)
+    task(False, docked=True)
+    f.on_event(4, 1, record(int(clock[0]) - 600, minutes=10))
+    task(True, dt=20, docked=True)
+    task(True, dt=fw.PASS_GAP + 100, docked=True)  # still open, no point yet
+    task(False, dt=0, docked=True)
+    task(True, dt=closed, docked=True)
+    f._collect(frame({"tr": "W0,5L10,0"}))
+    assert f.points == ([[0, 0, "S"], [10, 0], [0, 5, "W", 2], [10, 5]] if kept else [[0, 5, "W"], [10, 5]])
+
+
 def test_a_restart_mid_task_keeps_the_path_only_if_it_is_this_tasks(tmp_path, monkeypatch):
     f = forward_at(tmp_path)
     f._collect(frame({"tr": "S0,0L10,0"}))
@@ -270,6 +286,76 @@ def test_a_restart_mid_task_keeps_the_path_only_if_it_is_this_tasks(tmp_path, mo
     g = forward_at(tmp_path, cache)
     g._watch_task()  # written an hour before a 5 min old task: an earlier clean's
     assert g.points == []
+
+
+@pytest.mark.parametrize("first", ["status", "frame", "status without 4.2"])  # what the add-on sees first
+@pytest.mark.parametrize("text", ["S0,0L10,0", "S0,0L10,0P2,0", "S0,0L10,0P2,0W0,5L10,0"])  # P2,0: a mop pass
+@pytest.mark.parametrize("age, kept", [(4 * 60, True), (3600, False), (3 * 86400, False)])
+def test_a_restart_keeps_the_stored_path_only_if_it_is_this_tasks(tmp_path, text, age, kept, first):
+    file, cache, new = tmp_path / PATH_FILE, {}, ""
+    file.write_text(text)
+    written = file.stat().st_mtime - age
+    os.utime(file, (written, written))
+    f = forward_at(tmp_path, cache)
+    f._watch_task()
+    if first == "frame":  # it writes the file again, which must not make an old path look new
+        new = "S50,50L5,0"
+        f._collect(frame({"tr": new, "laser_obstacle": [[1, 2, 3]]}))
+    cache[(4, 7)] = (1, 0)  # a task is open
+    if first == "status without 4.2":
+        f._watch_task()
+        assert f.path == text  # cannot tell yet
+    cache[(4, 2)] = (5, 0)  # for 5 min
+    f._watch_task()
+    want = (text if kept else "") + new
+    assert file.read_text() == f.path == want and f.points == parse_path(want)
+    assert f.obstacles == ([[1, 2, 3]] if new else [])  # this task's
+    f._collect(frame({"tr": "M7,7"}))
+    f._watch_task()
+    assert f.points[:-1] == parse_path(want) and f.points[-1][:3] == [7, 7, "M"]  # decided once
+    for open_ in (0, 1):
+        cache[(4, 7)] = (open_, 0)
+        f._watch_task()
+    assert f.points == []  # the next task: a new path, as ever
+
+
+@pytest.mark.parametrize("status", [3, 6])  # 4.1: returning, charging
+def test_a_first_push_of_only_the_status_does_not_close_the_task(tmp_path, status):
+    """A restart while the robot is at the station mid-clean: 4.1 comes first, 4.7 with the first read."""
+    (tmp_path / PATH_FILE).write_text("S0,0L10,0")
+    f = forward_at(tmp_path, cache := {(4, 1): (status, 0)})
+    f._watch_task()
+    cache.update({(4, 7): (3, 0), (4, 2): (50, 0)})  # the task is open
+    f._watch_task()
+    assert f.path == "S0,0L10,0"
+    g = forward_at(tmp_path, cache := {(4, 1): (status, 0), (4, 7): (0, 0)})  # no task is open
+    g._watch_task()
+    assert g.path == "S0,0L10,0"
+    cache[(4, 7)] = (3, 0)
+    g._watch_task()
+    assert g.path == ""  # a new clean
+
+
+def test_a_robot_without_a_task_status_uses_the_status(tmp_path):
+    (tmp_path / PATH_FILE).write_text("S0,0L10,0")
+    f = forward_at(tmp_path, cache := {(entities.ABSENT, 4, 7): 0})  # the first read asks for 4.7 before 4.1
+    f._watch_task()
+    for status, path in ((2, "S0,0L10,0"), (6, "S0,0L10,0"), (2, "")):  # cleaning since before the start, charging, new
+        cache[(4, 1)] = (status, 0)
+        f._watch_task()
+        assert f.path == path
+
+
+def test_points_before_the_first_status_need_an_origin_of_their_own(tmp_path):
+    (tmp_path / PATH_FILE).write_text("S0,0L10,0")
+    os.utime(tmp_path / PATH_FILE, (1000, 1000))
+    f = forward_at(tmp_path, cache := {})
+    f._collect(frame({"tr": "L1,0L1,0"}))  # steps from a point the add-on never saw, not from the old path's end
+    f._collect(frame({"tr": "L1,0S50,50L1,0"}))
+    cache.update({(4, 7): (1, 0), (4, 2): (5, 0)})
+    f._watch_task()
+    f._collect(frame({"tr": "L1,0S50,50L1,0"}))  # the same frame again: once
+    assert f.points == [[50, 50, "S"], [51, 50]]
 
 
 def test_equal_steps_in_new_frames_are_kept_and_junk_is_not(tmp_path):

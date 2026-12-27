@@ -50,7 +50,11 @@ class Forward:
         self.obstacles = []  # [[x, y, type]] of the newest laser_obstacle of this task
         file = store.root / PATH_FILE
         self._load(file.read_text(errors="replace") if file.exists() else "")
-        self._pass_at = file.stat().st_mtime if self._pass else 0.0  # when that mark was set: the last write
+        # The path an earlier run left, until _watch_task knows whether it is the open task's: (its last write, the
+        # index it ends at). Taken here, as every new point writes the file again.
+        self._stored = (file.stat().st_mtime, self.base + len(self.points)) if self.points else None
+        # when the mop task of a waiting pass mark was last seen open; after a start: the last write, the mark itself
+        self._pass_at = self._stored[0] if self._stored else 0.0
         broker.on_robot_publish(self._on_publish)
 
     def _load(self, path):
@@ -208,28 +212,36 @@ class Forward:
         dock with a cleaning record that says completed, and the mop task opens about 20 s later, still on the dock.
         A task that opens like that (on the dock, within PASS_GAP of such a record, after a task of this path read
         "mopping after sweeping") is the mop pass: the path goes on with a pass mark instead of starting again.
-        While no point has come since the mark, a task that opens within PASS_GAP of it is the same mop pass (the state
-        flapped); a later one is a new clean, since the mop task closed without a point.
-        A first look that finds a task open keeps the path only if it can be this task's (written since it began)."""
+        While no point has come since the mark, a task that opens within PASS_GAP of the last look that saw the mop task
+        open is the same mop pass (the state flapped; the robot can stay minutes at the dock before the first mop
+        point); a later one is a new clean, since the mop task closed without a point.
+        A task open at the first look after a start keeps the stored path only if that can be its own (written since it
+        began; in a mop pass too, since the mark is written when its task opens). That needs its cleaning time (4.2):
+        until it is known, a later look decides.
+        "No task open" counts only once the task status (4.7) was read, or 4.1 on a robot without 4.7: the first push
+        after a start can be 4.1 alone, returning or charging in the middle of a clean."""
         c = self.cache
-        if c is None or ((4, 1) not in c and (4, 7) not in c):
-            return  # nothing read yet: unknown, never a transition
+        if c is None:
+            return
         now, t = entities.task_open(c), time.time()
-        if self._task is False and now and not (self._pass and t - self._pass_at < PASS_GAP):
+        if not now and (4, 7) not in c and not ((4, 1) in c and entities.absent(c, (4, 7))):
+            return  # not known yet, never a transition
+        if self._task is False and now and not (self._pass and abs(t - self._pass_at) < PASS_GAP):
             if self._pass is None and self._after and self._completed is not None and t - self._completed < PASS_GAP \
                     and entities.on_dock(c) and self.points and _pass_of(self.points, len(self.points) - 1) == 1:
-                self._pass, self._pass_at = 2, t  # one mop pass per job
+                self._pass = 2  # one mop pass per job
                 self._set_path(self.path + "P2,0")
             else:
                 self.clear_path()
-        elif self._task is None and now and self.points and "P2,0" not in self.path:
-            minutes = entities.num(c, (4, 2))
-            try:
-                age = t - (self.store.root / PATH_FILE).stat().st_mtime
-            except OSError:
-                age = None
-            if minutes is not None and age is not None and age > 60 * minutes + 600:
-                self.clear_path()  # the add-on was down when this task began: the path is an earlier clean's
+        minutes = entities.num(c, (4, 2))
+        if not now:
+            self._stored = None  # the last clean's path: it stays until the next task opens
+        elif self._stored and minutes is not None:
+            if t - self._stored[0] > 60 * minutes + 600:
+                self._drop_stored()
+            self._stored = None
+        if now and self._pass and not self._stored:  # not while the mark may be an earlier clean's
+            self._pass_at = t
         if now and entities.mode(c) == "mopping_after_sweeping":
             self._after = True
         self._task = now
@@ -276,6 +288,16 @@ class Forward:
         self._load("")
         self.obstacles, self._completed, self._after = [], None, False
         self._set_path("")
+
+    def _drop_stored(self):
+        """The add-on was down when the open task began, so the stored path is an earlier clean's. The points that came
+        since the start are this task's and stay, from their first piece start on (lines before it have no origin)."""
+        new, last = self.points[max(0, self._stored[1] - self.base):], self._last
+        while new and len(new[0]) < 3:
+            del new[0]
+        self._load(encode_path([p[:3] for p in new]))  # without the pass a waiting mark gave them
+        self._last = last
+        self._set_path(self.path)
 
     def on_event(self, siid, eiid, arguments):
         """A cleaning record (event 4.1) that says completed: the next task may be this job's mop pass (_watch_task)."""
