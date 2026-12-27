@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import pytest
 from conftest import http_request
 
-from mova_local import cruise, frames, httpd, mapedit, rooms, settings, shortcuts, web
+from mova_local import cruise, extras, frames, httpd, mapedit, rooms, settings, shortcuts, web
 from mova_local.frames import Frame
 from mova_local.mapvault import Vault
 from mova_local.store import Store
@@ -32,6 +32,8 @@ FILES = {"map.html": HTML, "map.css": CSS, "map.js": JS}
 W_ROUTES = {("POST", "/api/map/request")}
 # Slice F's furniture route (mapedit.py, merged into p3-w after this branch was cut): {map_id, add?, move?, remove?}
 F_ROUTES = {("POST", "/api/mapedit/furniture")}
+# The 8.2 schedule writes, built into web.py under /api/extras/ (peer class "ha"); test_extras_routes_exist checks them
+EXTRAS_ROUTES = {("POST", "/api/extras/" + n) for n in ("schedule", "schedule_enable", "schedule_delete")}
 X_PREFIX = "/api/mapedit/x/"
 # Ingress class X routes that take no typed name: x/multi_floor takes exactly {"on": bool} (mapedit._multi_floor)
 NO_CONFIRM_X = {X_PREFIX + "multi_floor"}
@@ -41,7 +43,8 @@ def known_routes(tmp_path):
     store = Store(tmp_path)
     edit = mapedit.MapEdit(None, store, Vault(store), lambda: None, lambda: None, "192.0.2.1", 1)
     mine = page.MapPage(lambda: None, lambda: None)
-    return (set(edit.routes) | set(rooms.Rooms(store).routes) | set(mine.routes) | W_ROUTES | F_ROUTES
+    return (set(edit.routes) | set(rooms.Rooms(store).routes) | set(mine.routes) | W_ROUTES | F_ROUTES | EXTRAS_ROUTES
+            | set(extras.Schedules().routes)
             | set(shortcuts.Shortcuts(None, store).routes) | set(cruise.Cruise().routes)
             | set(settings.Settings().routes))
 
@@ -50,7 +53,8 @@ def route_classes(tmp_path):
     store = Store(tmp_path)
     out = {}
     for prov in (mapedit.MapEdit(None, store, Vault(store), lambda: None, lambda: None, "192.0.2.1", 1),
-                 rooms.Rooms(store), shortcuts.Shortcuts(None, store), cruise.Cruise(), settings.Settings()):
+                 rooms.Rooms(store), shortcuts.Shortcuts(None, store), cruise.Cruise(), settings.Settings(),
+                 extras.Schedules()):
         out.update({k: cls for k, (_, cls) in prov.routes.items()})
     return out
 
@@ -170,6 +174,16 @@ def test_every_call_is_a_known_route_with_its_method(tmp_path):
     known = known_routes(tmp_path)
     made = calls()
     assert made and set(made) <= known, set(made) - known
+
+
+def test_extras_routes_exist():
+    # each is an endpoint of Extras.handle (a 400 for an empty body, never the 404 of an unknown name), class "ha"
+    x = extras.Extras(None, None)
+    for _, path in EXTRAS_ROUTES:
+        assert web._built_in_class(path) == "ha"
+        status, _, _ = asyncio.run(x.handle(path.rsplit("/", 1)[1], {}))
+        assert status == 400, path
+    assert {("GET", "/api/schedules")} | EXTRAS_ROUTES <= set(calls())
 
 
 def test_every_api_literal_is_a_checked_call():
@@ -670,3 +684,47 @@ def test_wall_list_and_move_body_in_node(tmp_path):
     # room 2 is hidden; the slanted wall cannot move; pos is where the wall is now, stored where it was drawn
     assert walls == [["1:0", 1, True, 50, 0], ["1:1", 2, False, 100, 100]]
     assert body == {"map_id": 7, "room": 1, "wall": [0, 0, 0, 100], "position": 150} and none == 0
+
+
+def test_schedule_form_and_body_in_node(tmp_path):
+    # decoded entries as GET /api/schedules gives them (extras.decode of the EXTRAS §3.4 vectors and live forms)
+    house = extras.decode("1-1-08:30-0111110-1-0-20-297795617-0")
+    rooms_ = extras.decode("2-0-07:00-0000000-0-7-0-0-" + str(extras.pack(
+        dict(room=5, times=1, route=1, suction=1, clean_type=2, mop_effect=3, water=20), extras.ROOM)) + "," + str(
+        extras.pack(dict(room=3, times=2, route=4, suction=3, clean_type=0, mop_effect=3, water=1), extras.ROOM)))
+    quick = extras.decode(extras.encode_shortcut(4, "18:45", [0, 6], True, 33, 7))
+    zones = extras.decode("4-1-07:00-1111111-1-0-0-0-D:[[-100,200,300,400]]")
+    odd = extras.decode("5-3-08:30-0111110-1-0-20-297795617-0")  # enable 3: invalid, never edited
+    names = {5: "Kitchen"}
+    out = run_js(tmp_path, f"""(() => {{
+      const e = {json.dumps([house, rooms_, quick, zones, odd])}, f = e.map(scheduleForm);
+      return {{forms: f, bodies: f.slice(0, 3).map(scheduleBody),
+               fresh: scheduleBody({{id: null, kind: "house", time: "06:00", days: [5, 1], enabled: false,
+                                     suction: 0, route: 2, water: 16, clean_type: 3, times: 2}}),
+               text: e.map(d => scheduleText(d, id => ({json.dumps(names)})[id] || null, id => id === 33 ? "Evening" : null))}};
+    }})()""")
+    f_house, f_rooms, f_quick, f_zones, f_odd = out["forms"]
+    assert f_zones is None and f_odd is None  # listed, never edited here
+    b_house, b_rooms, b_quick = out["bodies"]
+    assert b_house == {"time": "08:30", "days": [1, 2, 3, 4, 5], "enabled": True, "kind": "house", "id": 1,
+                       "suction": 1, "route": 1, "water": 20, "clean_type": 2, "times": 1}
+    # the body of an unchanged entry encodes back to the same entry string
+    assert extras.encode(**{k: v for k, v in b_house.items() if k != "kind"}) == "1-1-08:30-0111110-1-0-20-297795617-0"
+    assert b_rooms == {"time": "07:00", "days": [], "enabled": False, "kind": "rooms", "id": 2, "rooms": [
+        {"room": 5, "times": 1, "route": 1, "suction": 1, "clean_type": 2, "water": 20},
+        {"room": 3, "times": 2, "route": 4, "suction": 3, "clean_type": 0, "water": 1}]}
+    assert extras.encode_rooms(**{k: v for k, v in b_rooms.items() if k != "kind"}, map_id=7) == \
+        "2-0-07:00-0000000-0-7-0-0-" + ",".join(str(extras.pack({**r, "mop_effect": 3}, extras.ROOM)) for r in b_rooms["rooms"])
+    assert b_quick == {"time": "18:45", "days": [0, 6], "enabled": True, "kind": "shortcut", "id": 4, "shortcut": 33}
+    assert out["fresh"] == {"time": "06:00", "days": [1, 5], "enabled": False, "kind": "house", "suction": 0,
+                            "route": 2, "water": 16, "clean_type": 3, "times": 2}  # no id: a new entry, days sorted
+    assert out["text"][:4] == ["08:30, Mon Tue Wed Thu Fri, Whole house: Standard, vacuum and mop, 1 pass, on",
+                               "07:00, once, Rooms: Kitchen, room 3, off",
+                               "18:45, Sun Sat, Shortcut: Evening, on",
+                               "07:00, Sun Mon Tue Wed Thu Fri Sat, Zones: 1, on"]
+
+
+def test_schedule_form_keeps_numbers_without_a_name_in_node(tmp_path):
+    entry = extras.decode("1-1-08:30-0000000-0-0-84-" + str(extras.pack({"route": 9, "custom": 7, "suction": 5}, extras.MOP)) + "-0")
+    out = run_js(tmp_path, f"scheduleForm({json.dumps(entry)})")
+    assert (out["route"], out["clean_type"], out["suction"], out["water"]) == (9, 7, 5, 84 & 63)

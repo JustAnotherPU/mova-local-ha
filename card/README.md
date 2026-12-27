@@ -9,15 +9,21 @@ For a simpler card on one screen, built around a drawing of the dock, see [dock-
 ## Install
 
 1. Copy this `card/` folder to `/config/www/mova-glass/`. The card loads `station.png` from the folder it is served from, so keep the two files together.
-2. Settings > Dashboards > three-dot menu > Resources > Add resource: URL `/local/mova-glass/mova-glass-card.js?v=0.1.30`, type JavaScript module. Change `?v=` when you update the file, so browsers fetch the new one.
+2. Settings > Dashboards > three-dot menu > Resources > Add resource: URL `/local/mova-glass/mova-glass-card.js?v=0.1.31`, type JavaScript module. Change `?v=` when you update the file, so browsers fetch the new one.
 3. Add a card with the YAML from `config.example.yaml`, then replace its `plan` with your own (below).
 
-The browser console shows `MOVA-GLASS-CARD 0.1.30` when it loaded.
+The browser console shows `MOVA-GLASS-CARD 0.1.31` when it loaded.
 
 Optional parts of the Drive tab:
 
 - Live video needs a camera entity, which the add-on does not create. Make one as in [docs/VIDEO.md §7](../docs/VIDEO.md) and set `camera_entity`.
 - Robot sound and talk call `rest_command.mova_listen` and `rest_command.mova_talk`. Add them with the package [docs/ha/mova_drive_audio.yaml](../docs/ha/mova_drive_audio.yaml). Without it, those buttons say "Not set up in Home Assistant".
+
+## Schedules
+
+Under Shortcuts, the line "Schedule: N set" opens the robot's cleaning schedules. Each has a switch to turn it on or off, and a delete button (tap it twice). Whole-house, room and shortcut schedules can be made and changed here: time, days (none: once), and suction, cleaning, water, passes and route. Room schedules use one set of settings for every ticked room. When a schedule's rooms already have different settings, only the settings you change here apply to all of them. Zone and CleanGenius schedules are listed, switched and deleted only.
+
+The card writes through three `rest_command`s. Add them with the package [docs/ha/mova_schedules.yaml](../docs/ha/mova_schedules.yaml). Without it, a change says "Not set up in Home Assistant". The list comes from `sensor.<prefix>_schedules` and updates a few seconds after a change, once the add-on has read the robot's list back. The add-on keeps a copy of the list from before each change and refuses to report success if another schedule went missing.
 
 ## Floor plan
 

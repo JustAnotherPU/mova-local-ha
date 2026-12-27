@@ -14,6 +14,7 @@ h3 { margin: 1rem 0 .25rem; font-size: 1rem; }
 section { max-width: 72rem; }
 .note, .hint { color: var(--muted); }
 .warn { font-weight: 600; border-left: 4px solid var(--nogo); padding-left: .5rem; }
+[hidden] { display: none !important; }  /* .row's flex must not show a hidden row */
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; margin: .4rem 0; }
 button, input, select { font: inherit; }
 button { padding: .3rem .7rem; border: 1px solid var(--line); border-radius: 6px; background: transparent;

@@ -878,3 +878,54 @@ def test_shortcut_and_cleangenius_validation_is_400(tls_files, tmp_path):
                 assert (status, resp["ok"]) == (400, False), body
             await c.nothing()
     run(go())
+
+
+# GET /api/schedules (the map page's read; extras.Schedules)
+
+class ListCtx:
+    """get_properties 8.2 answers `item` (or a reply without 8.2 when item is None); every other call fails."""
+
+    def __init__(self, item):
+        self.item, self.calls = item, []
+
+    async def call(self, method, params, key=None, period=1.0):
+        self.calls.append((method, params))
+        assert method == "get_properties", "the list never writes"
+        return [self.item] if self.item is not None else []
+
+
+def _list(ctx, map_id=lambda: 7):
+    prov = extras.Schedules(map_id)
+    handler, cls = prov.routes[("GET", "/api/schedules")]
+    assert cls == "ha" and set(prov.routes) == {("GET", "/api/schedules")}
+    return run(handler(ctx, None, None))
+
+
+def test_schedule_list_reads_8_2_fresh_and_decodes(caplog):
+    caplog.set_level(logging.DEBUG)
+    ctx = ListCtx({"siid": 8, "piid": 2, "code": 0, "value": f"{V1[0]}; {ZONES};junk"})
+    status, body, _ = _list(ctx)
+    assert status == 200 and body["ok"] is True and (body["max"], body["map_id"]) == (10, 7)
+    assert [d["type"] for d in body["schedules"]] == ["whole-house", "zones", "unknown"]
+    assert body["schedules"][0] == decode(V1[0])
+    assert ctx.calls == [("get_properties", [{"siid": 8, "piid": 2}])]
+    for fragment in ("297795617", "D:[[", "junk"):
+        assert fragment not in caplog.text, fragment
+
+
+def test_schedule_list_empty_and_no_map():
+    status, body, _ = _list(ListCtx({"siid": 8, "piid": 2, "code": 0, "value": ""}), map_id=lambda: None)
+    assert status == 200 and body["schedules"] == [] and body["map_id"] is None
+
+
+@pytest.mark.parametrize("item", [None, {"siid": 8, "piid": 2, "code": -1}, {"siid": 8, "piid": 2, "code": 0, "value": 5},
+                                  {"siid": 8, "piid": 3, "code": 0, "value": ""}])
+def test_schedule_list_unreadable_is_409(item):
+    status, body, _ = _list(ListCtx(item))
+    assert status == 409 and body == {"ok": False, "error": "schedule list unreadable"}
+
+
+def test_schedule_list_route_registers_beside_the_extras_prefix():
+    from types import SimpleNamespace
+    routes = web._provider_routes(SimpleNamespace(providers=[extras.Schedules()]))
+    assert routes == {"/api/schedules": {"GET": (routes["/api/schedules"]["GET"][0], "ha")}}

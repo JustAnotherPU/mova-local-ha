@@ -588,3 +588,36 @@ class Extras:
             if time.monotonic() >= deadline:
                 return None
             await asyncio.sleep(UPLOAD_POLL)
+
+
+class Schedules:
+    """GET /api/schedules (peer class "ha"): 8.2 read fresh and decoded, for the map page, which only GETs at
+    load. Writes stay on POST /api/extras/schedule*. The value is never logged (EXTRAS §2.5).
+
+        -> {"ok", "schedules": [decoded entries, §3.4], "max": MAX_SCHEDULES, "map_id": selected map id or None}
+    An unreadable 8.2 answers 409. The read refreshes the robot cache, so sensor.<P>_schedules follows.
+    """
+    name = "schedules"
+    poll = ()
+    commands = {}
+    send_commands = {}
+
+    def __init__(self, map_id=lambda: None):
+        self.map_id = map_id
+        self.routes = {("GET", "/api/schedules"): (self._list, "ha")}
+
+    def configs(self, ctx):
+        return ()
+
+    def states(self, ctx):
+        return {}
+
+    async def _list(self, ctx, req, body):
+        items = await ctx.call("get_properties", [{"siid": SCHEDULE[0], "piid": SCHEDULE[1]}])
+        value = next((i.get("value") for i in items if isinstance(i, dict) and i.get("code") == 0
+                      and (i.get("siid"), i.get("piid")) == SCHEDULE and isinstance(i.get("value"), str)), None) \
+            if isinstance(items, list) else None
+        if value is None:
+            return _conflict("schedule list unreadable")
+        return 200, {"ok": True, "schedules": [decode(e) for e in entries(value)], "max": MAX_SCHEDULES,
+                     "map_id": self.map_id()}, {}

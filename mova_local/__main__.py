@@ -542,6 +542,7 @@ def _extra_robot(app, cfg, store, setup_mode):
         edit,
         shortcuts.Shortcuts(guard, store, sel, model),
         cruise.Cruise(sel),
+        extras.Schedules(sel),
         FillLight(camera),
         teasepet.TeasePet(),
         takephoto.TakePhoto(camera, lambda: robot.connected_at, None),
@@ -645,6 +646,7 @@ async def start(cfg, root, host=None):
         map_page.MapPage(forward.saved_map_file, lambda: forward.live, lambda: edit.destructive_enabled),  # F8
         shortcuts.Shortcuts(guard, store, sel, functools.partial(rooms.selected_model, forward.saved_map_file)),  # PLAN3: shortcut edits (4/8), cruise schedules (8.5)
         cruise.Cruise(sel),
+        extras.Schedules(sel),  # GET /api/schedules for the map page (8.2)
         FillLight(camera),  # PLAN3: fill light (10001/3), tease-pet sounds (7/2)
         teasepet.TeasePet(),
     ]

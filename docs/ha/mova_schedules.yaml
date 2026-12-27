@@ -1,0 +1,23 @@
+# Home Assistant package for cleaning schedules from the mova-glass-card (docs/EXTRAS.md §3.6-3.8, add-on 0.3.21 or
+# later). Put it in /config/packages/ (with `homeassistant: packages: !include_dir_named packages`), then restart
+# Home Assistant or reload "RESTful commands". 127.0.0.1 is right when the add-on runs on the host network.
+# The card sends the request body as `body`; the add-on checks every field and answers 400 for anything else.
+rest_command:
+  mova_schedule:
+    url: http://127.0.0.1:8099/api/extras/schedule
+    method: post
+    content_type: application/json
+    payload: "{{ body | tojson }}"
+    timeout: 20
+  mova_schedule_enable:
+    url: http://127.0.0.1:8099/api/extras/schedule_enable
+    method: post
+    content_type: application/json
+    payload: "{{ body | tojson }}"
+    timeout: 20
+  mova_schedule_delete:
+    url: http://127.0.0.1:8099/api/extras/schedule_delete
+    method: post
+    content_type: application/json
+    payload: "{{ body | tojson }}"
+    timeout: 20

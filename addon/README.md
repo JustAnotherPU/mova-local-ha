@@ -72,7 +72,7 @@ Leave the port options at their defaults.
 
 Open Web UI on the add-on shows the setup page. It checks the certificate, ports, DNS names, the MQTT broker, the robot and real-time video, and says what to fix. From there, the map page shows the live map and the saved maps, and handles room names, no-go zones, cleaning order, undo, map backups and (with `map_destructive` on) the edits that replace a map. With `camera_pin_change` on, the setup page also changes the camera PIN.
 
-Version 0.3.0 added the other map edits (thresholds, curtains, low-lying areas, carpets, furniture, room type, floor material, the multi-floor setting), per-room settings, shortcuts, cruise schedules and extra Do Not Disturb periods; see `docs/EXTRAS.md` and `docs/PHASE2.md` §A. What was tested on a real robot, and what was not, is listed in the repository README.
+Version 0.3.0 added the other map edits (thresholds, curtains, low-lying areas, carpets, furniture, room type, floor material, the multi-floor setting), per-room settings, shortcuts, cruise schedules and extra Do Not Disturb periods; see `docs/EXTRAS.md` and `docs/PHASE2.md` §A. The map page also lists the robot's cleaning schedules, switches them on or off, deletes them, and makes and changes whole-house, room and shortcut schedules. Each change reads the robot's list first, keeps a copy in the add-on's data folder and checks afterwards that no other schedule was lost. What was tested on a real robot, and what was not, is listed in the repository README.
 
 ## Stopped by default
 

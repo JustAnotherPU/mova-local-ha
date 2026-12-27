@@ -1,5 +1,5 @@
 // mova-glass-card: Home Assistant card for the MOVA V50 Ultra (mova-local add-on). One file, no dependency.
-const VERSION = "0.1.30";
+const VERSION = "0.1.31";
 
 const STYLE = `
 :host{display:block;height:100%}
@@ -412,9 +412,40 @@ svg.g{width:20px;height:20px;flex:none;fill:currentColor}
 .empty{border-radius:30px;padding:28px 26px;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
 .empty b{font-size:19px;font-weight:700}
 .empty span{font-size:14px;font-weight:500;color:var(--label2);line-height:1.45}
-.sched{display:flex;align-items:center;gap:8px;margin:16px 6px 4px;font-size:14.5px;color:var(--label2);font-weight:500}
+.sched{display:flex;align-items:center;gap:8px;margin:16px 6px 4px;font-size:14.5px;color:var(--label2);font-weight:500;width:calc(100% - 12px);min-height:44px;text-align:left}
 .sched svg.g{width:17px;height:17px}
 .sched b{color:var(--label);font-weight:650}
+.sched .chev{margin-left:auto;transition:transform .2s}
+.sched[aria-expanded="true"] .chev{transform:rotate(90deg)}
+/* schedules: the Schedule line opens the list and the form under it */
+.sk{display:flex;flex-direction:column;gap:10px;margin:6px 0 8px}
+.sk:empty{display:none}
+.skrow{display:flex;align-items:center;gap:10px;min-height:68px;border-radius:26px;padding:10px 10px 10px 20px}
+.skrow .sct b{font-size:17px}
+.skrow .sct small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.skrow.off .sct{opacity:.6}
+.sw{position:relative;width:51px;height:31px;border-radius:16px;background:var(--fill);flex:none}
+.sw::after{content:"";position:absolute;left:2px;top:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.25);transition:transform .2s}
+.sw[aria-checked="true"]{background:var(--green)}
+.sw[aria-checked="true"]::after{transform:translateX(20px)}
+.skb{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;flex:none;color:var(--label2)}
+.skb.arm{color:#fff;background:var(--red)}
+.skadd{align-self:flex-start;color:var(--label)}
+.skf{border-radius:26px;padding:16px 18px;display:flex;flex-direction:column;gap:12px;font-size:14.5px;font-weight:500}
+.skf>b{font-size:17px;font-weight:700}
+.skf label,.skf .skl{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:36px}
+.skf select,.skf input[type=time]{font:inherit;color:var(--label);background:var(--fill);border:0;border-radius:10px;padding:6px 10px;min-height:36px;max-width:60%;-webkit-user-select:auto;user-select:auto}
+.skf select option{color:#000}
+.skf small{color:var(--label2);font-size:13px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:36px;min-width:44px;padding:0 13px;border-radius:18px;background:var(--fill);color:var(--label);font-size:14px;font-weight:600}
+.chip[aria-pressed="true"]{background:var(--tint);color:#fff}
+.skacts{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+.skacts .lg{height:44px}
+.skn{font-size:13.5px;font-weight:500;color:var(--label2);margin:0 6px;line-height:1.4}
+.skn:empty{display:none}
+.lg.skrow::before,.lg.skf::before{background:var(--fill);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+.lg.skrow::after,.lg.skf::after{display:none}
 .phsh{display:none}
 
 /* phone tab bar */
@@ -577,6 +608,10 @@ const ICON = {
   mic: '<path d="M10 2a2.8 2.8 0 0 1 2.8 2.8v4.6a2.8 2.8 0 0 1-5.6 0V4.8A2.8 2.8 0 0 1 10 2z"/><path d="M5 9.4a5 5 0 0 0 10 0M10 14.6v3.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
   photo: '<path d="M7.4 3.5h5.2l1.2 1.8h1.9c1 0 1.8.8 1.8 1.8v7.1c0 1-.8 1.8-1.8 1.8H4.3c-1 0-1.8-.8-1.8-1.8V7.1c0-1 .8-1.8 1.8-1.8h1.9zM10 7.6a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" fill-rule="evenodd"/>',
   video: '<path d="M2.5 5.5c0-.8.7-1.5 1.5-1.5h8c.8 0 1.5.7 1.5 1.5v9c0 .8-.7 1.5-1.5 1.5H4c-.8 0-1.5-.7-1.5-1.5zm12 2.6 3-2c.5-.3 1 .1 1 .6v6.6c0 .5-.5.9-1 .6l-3-2z"/>',
+  chev: '<path d="M7.3 4.3a1 1 0 0 1 1.4 0l5 5a1 1 0 0 1 0 1.4l-5 5a1 1 0 0 1-1.4-1.4l4.3-4.3-4.3-4.3a1 1 0 0 1 0-1.4z"/>',
+  edit: '<path d="M13.6 2.9a2 2 0 0 1 2.8 0l.7.7a2 2 0 0 1 0 2.8l-9 9-3.9.9a.6.6 0 0 1-.7-.7l.9-3.9z"/>',
+  trash: '<path d="M8 2.5h4a1 1 0 0 1 1 1V4h3.2a.9.9 0 0 1 0 1.8H3.8a.9.9 0 0 1 0-1.8H7v-.5a1 1 0 0 1 1-1zM5 7.2h10l-.7 9.1c-.1.9-.8 1.5-1.7 1.5H7.4c-.9 0-1.6-.6-1.7-1.5z"/>',
+  plus: '<path d="M10 3.5c.6 0 1 .4 1 1V9h4.5a1 1 0 0 1 0 2H11v4.5a1 1 0 0 1-2 0V11H4.5a1 1 0 0 1 0-2H9V4.5c0-.6.4-1 1-1z"/>',
   close: '<path d="M5.3 5.3a1 1 0 0 1 1.4 0L10 8.6l3.3-3.3a1 1 0 1 1 1.4 1.4L11.4 10l3.3 3.3a1 1 0 0 1-1.4 1.4L10 11.4l-3.3 3.3a1 1 0 0 1-1.4-1.4L8.6 10 5.3 6.7a1 1 0 0 1 0-1.4z"/>',
 };
 const svg = (k, vb = 20, st = "") => `<svg class="g" viewBox="0 0 ${vb} ${vb}"${st ? ` style="${st}"` : ""} aria-hidden="true">${ICON[k]}</svg>`;
@@ -599,6 +634,82 @@ const BAD = new Set(["unavailable", "unknown", "", undefined, null]);
 
 const nice = (n) => (n ? n.charAt(0) + n.slice(1).toLowerCase() : "");
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// ---------- cleaning schedules (8.2, docs/EXTRAS.md §3.4-3.8) ----------
+// The add-on publishes every entry decoded (sensor.<prefix>_schedules, attribute `schedules`), with names for suction,
+// route and cleaning type; its write routes (the rest_commands of docs/ha/mova_schedules.yaml) take numbers. The card
+// makes and changes whole-house, rooms and shortcut schedules; the other kinds it only switches and deletes.
+const SK_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]; // 0 = Sunday, as the add-on counts them
+const SK_SUCTION = [[0, "Quiet"], [1, "Standard"], [2, "Turbo"], [3, "Max"]];
+const SK_ROUTE = [[1, "Standard"], [2, "Intensive"], [3, "Deep"], [4, "Quick"]];
+const SK_WATER = [[5, "Low"], [16, "Medium"], [27, "High"]]; // the robot's 1..32 scale, as the add-on's map page
+const SK_HOUSE = [[1, "Vacuum"], [2, "Vacuum and mop"], [3, "Mop"], [4, "Mop after vacuum"]];
+const SK_ROOM = [[0, "Vacuum"], [1, "Mop"], [2, "Vacuum and mop"], [3, "Mop after vacuum"]];
+const SK_PASSES = [[1, "1 pass"], [2, "2 passes"], [3, "3 passes"]];
+const SK_NAME = { suction: { Quiet: 0, Standard: 1, Turbo: 2, Max: 3 }, route: { Standard: 1, Intensive: 2, Deep: 3, Quick: 4 },
+  house: { vacuum: 1, vacuum_and_mop: 2, mop: 3, mop_after_vacuum: 4 }, room: { vacuum: 0, mop: 1, vacuum_and_mop: 2, mop_after_vacuum: 3 } };
+const SK_KIND = { "whole-house": "house", rooms: "rooms", quick: "shortcut" }; // decoded type -> request kind
+const SK_SET = ["suction", "water", "times", "clean_type", "route"]; // one room's settings
+function skNew() {
+  return { id: null, kind: "house", time: "09:00", days: [1, 2, 3, 4, 5], enabled: true,
+    house: { suction: 1, route: 1, water: 16, clean_type: 2, times: 1 },
+    rooms: [], pick: [], set: { suction: 1, water: 16, times: 1, clean_type: 2, route: 1 }, touched: [], shortcut: null };
+}
+// a name back to its number; a number the add-on had no name for stays a number
+function skNum(names, v) { return typeof v === "number" ? v : Object.prototype.hasOwnProperty.call(names, v) ? names[v] : null; }
+// A decoded entry as the card's form, or null when the card does not edit it (its kind, or enable 3: invalid).
+// rooms: each room's own settings as read; set: the settings shown, first those of the first room; touched: the
+// settings changed in the form, which then apply to every ticked room.
+function schedFromEntry(d) {
+  const kind = d && d.enable !== 3 ? SK_KIND[d.type] : undefined;
+  if (!kind) return null;
+  const s = d.settings || {}, f = skNew();
+  Object.assign(f, { id: d.id, kind, time: d.time, days: (d.days || []).slice(), enabled: !!d.enabled });
+  if (kind === "house") {
+    f.house = { suction: skNum(SK_NAME.suction, s.suction), route: skNum(SK_NAME.route, s.route), water: s.water,
+      clean_type: skNum(SK_NAME.house, s.clean_type), times: s.times };
+  } else if (kind === "rooms") {
+    f.rooms = (s.rooms || []).map((r) => ({ room: r.room, suction: skNum(SK_NAME.suction, r.suction), water: r.water, times: r.times,
+      clean_type: skNum(SK_NAME.room, r.clean_type), route: skNum(SK_NAME.route, r.route) }));
+    f.pick = f.rooms.map((r) => r.room);
+    if (f.rooms.length) SK_SET.forEach((k) => { f.set[k] = f.rooms[0][k]; });
+  } else {
+    f.shortcut = s.command_id;
+  }
+  return f;
+}
+// The body of POST /api/extras/schedule (EXTRAS §3.6); id only when an entry is replaced.
+function schedBody(f) {
+  const body = { time: f.time, days: f.days.slice().sort((a, b) => a - b), enabled: !!f.enabled, kind: f.kind };
+  if (f.id != null) body.id = f.id;
+  if (f.kind === "house") ["suction", "route", "water", "clean_type", "times"].forEach((k) => { body[k] = f.house[k]; });
+  else if (f.kind === "rooms") body.rooms = f.pick.map((id) => {
+    const old = f.rooms.find((r) => r.room === id), r = { room: id };
+    SK_SET.forEach((k) => { r[k] = old && !f.touched.includes(k) ? old[k] : f.set[k]; });
+    return r;
+  });
+  else body.shortcut = f.shortcut;
+  return body;
+}
+function skDays(days) {
+  const d = (days || []).slice().sort((a, b) => a - b).join();
+  return !d ? "Once" : d === "0,1,2,3,4,5,6" ? "Every day" : d === "1,2,3,4,5" ? "Weekdays" : d === "0,6" ? "Weekends" : days.slice().sort((a, b) => a - b).map((i) => SK_DAYS[i]).join(" ");
+}
+const skLabel = (opts, v) => (opts.find(([n]) => n === v) || [v, typeof v === "number" ? `Level ${v}` : String(v ?? "?")])[1];
+// [title, detail] of a decoded entry; room(id) and shortcut(id) give names
+function schedLine(d, room, shortcut) {
+  if (!d || d.type === "unknown" || !d.time) return ["Schedule", "The add-on cannot read this one"];
+  const s = d.settings || {}, title = `${d.time} · ${skDays(d.days)}`;
+  switch (d.type) {
+    case "whole-house": return [title, `Whole house · ${s.suction} · ${String(s.clean_type).replace(/_/g, " ")}`];
+    case "rooms": return [title, (s.rooms || []).map((r) => room(r.room)).join(", ")];
+    case "quick": return [title, `Shortcut · ${shortcut(s.command_id)}`];
+    case "zones": return [title, `${(s.zones || []).length} zone${(s.zones || []).length === 1 ? "" : "s"}`];
+    case "cleangenius": return [title, `CleanGenius${(s.rooms || []).length ? " · " + s.rooms.map(room).join(", ") : ""}`];
+    default: return [title, String(d.type)];
+  }
+}
+
 function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 let NOISE = null;
 function noiseCanvas() {
@@ -1121,7 +1232,7 @@ const HTML = `
         </div>
       </div>
     </div>
-    <div class="pane shorts"><div class="shlist"></div><div class="sched t"></div></div>
+    <div class="pane shorts"><div class="shlist"></div><button class="sched t" data-act="sk" aria-expanded="false"></button><div class="sk"></div></div>
     <div class="pane care">
       <div class="ctitle t"><b>Consumables</b><span>Remaining life</span></div>
       <div class="rings"></div>
@@ -1129,7 +1240,7 @@ const HTML = `
       <div class="stiles"></div>
       <div class="ctitle t" style="margin-top:20px"><b>Next care</b><span>Lowest first</span></div>
       <div class="nlist"></div>
-      <div class="phsh"><div class="ctitle t" style="margin-top:20px"><b>Shortcuts</b></div><div class="shlist"></div><div class="sched t"></div></div>
+      <div class="phsh"><div class="ctitle t" style="margin-top:20px"><b>Shortcuts</b></div><div class="shlist"></div><button class="sched t" data-act="sk" aria-expanded="false"></button><div class="sk"></div></div>
     </div>
   </section>
 
@@ -1253,6 +1364,7 @@ class MovaGlassCard extends HTMLElement {
       this.$$("feImage.lm").forEach((e) => e.setAttribute("href", lensMap(+e.dataset.band)));
     }
     scr.addEventListener("click", (ev) => this._click(ev));
+    scr.addEventListener("change", (ev) => { const el = ev.target; if (el && el.closest && el.closest(".sk")) this._skChange(el); });
     this.$$(".ptabs button").forEach((b) => b.addEventListener("click", () => this._setTab(b.dataset.tab)));
     this.$$(".tabbar .tab").forEach((b) => b.addEventListener("click", () => this._setPtab(b.dataset.ptab)));
     this.$$(".pane").forEach((p) => p.addEventListener("scroll", () => this._fade(p), { passive: true }));
@@ -1560,6 +1672,7 @@ class MovaGlassCard extends HTMLElement {
       case "photo": this._photo(); break;
       case "dstop": this._joyEnd(true); break;
       case "run": this.call("run:" + b.dataset.id, "vacuum", "send_command", { command: "start_shortcut", params: { id: +b.dataset.id } }, vac); break;
+      default: if (/^sk/.test(b.dataset.act)) this._skClick(b.dataset.act, b);
     }
   }
 
@@ -2003,9 +2116,127 @@ class MovaGlassCard extends HTMLElement {
     const html = Array.isArray(list) && list.length ? list.map((s) => `<div class="lg panel scrow"><div class="sct t"><b>${esc(s.name || `Shortcut ${s.id}`)}</b><small>${s.running ? "Running now" : "Saved on the robot"}</small></div><button class="lg round play${this._pend["run:" + s.id] ? " sending" : ""}" data-act="run" data-id="${+s.id}" aria-label="Run ${esc(s.name || "shortcut")}"${on ? "" : " disabled"}>${svg("play", 20, "width:18px;height:18px")}</button></div>`).join("")
       : `<div class="lg panel empty"><b class="t">No shortcuts yet</b><span class="t">Shortcuts are created on the add-on's map page. They show up here to run with one tap.</span></div>`;
     const n = Array.isArray(sch) ? sch.length : 0;
-    const shtml = `${svg("clock")}<span>Schedule: <b>${n ? `${n} set` : "none set"}</b></span>`;
+    const shtml = `${svg("clock")}<span>Schedule: <b>${n ? `${n} set` : "none set"}</b></span><svg class="g chev" viewBox="0 0 20 20" style="width:15px;height:15px" aria-hidden="true">${ICON.chev}</svg>`;
     const key = html + shtml;
     if (key !== this._shortsKey) { this._shortsKey = key; this.$$(".shlist").forEach((e) => { e.innerHTML = html; }); this.$$(".sched").forEach((e) => { e.innerHTML = shtml; }); }
+    this._skRender();
+  }
+
+  // ---------- cleaning schedules: list, switch, delete, and a form for whole house, rooms and shortcut ----------
+  _skList() { const s = this.attr("schedules", "schedules"); return Array.isArray(s) ? s : []; }
+  _skShort(id) { const l = this.attr("shortcuts", "shortcuts"), s = Array.isArray(l) && l.find((x) => +x.id === +id); return s ? s.name || `Shortcut ${id}` : `Shortcut ${id}`; }
+  _skRender() {
+    const open = !!this._skOpen, list = this._skList(), on = this.online, busy = this._skBusy, f = this._skf;
+    const plan = this._M ? this._M.rooms : [];
+    const key = JSON.stringify([open, list, on, busy, f, this._skMsg, this._skArm, plan.map((r) => [r.id, r.name]), this.attr("shortcuts", "shortcuts")]);
+    if (key === this._skKey) return;
+    this._skKey = key;
+    this.$$(".sched").forEach((b) => b.setAttribute("aria-expanded", open));
+    let html = "";
+    if (open) {
+      const dis = on && !busy ? "" : " disabled";
+      html = list.map((d) => {
+        const [title, sub] = schedLine(d, (id) => this.roomName(id), (id) => this._skShort(id)), id = d.id, has = typeof id === "number";
+        const sw = has && d.enable !== 3 ? `<button class="sw${busy === "on:" + id ? " sending" : ""}" role="switch" aria-checked="${!!d.enabled}" data-act="skon" data-id="${id}" data-on="${!d.enabled}" aria-label="Schedule ${esc(title)}"${dis}></button>` : "";
+        const ed = schedFromEntry(d) ? `<button class="skb" data-act="skedit" data-id="${id}" aria-label="Change schedule ${esc(title)}"${dis}>${svg("edit")}</button>` : "";
+        const arm = this._skArm === id;
+        const del = has ? `<button class="skb${arm ? " arm" : ""}${busy === "del:" + id ? " sending" : ""}" data-act="skdel" data-id="${id}" aria-label="${arm ? "Tap again to delete" : "Delete"} schedule ${esc(title)}"${dis}>${svg("trash")}</button>` : "";
+        return `<div class="lg panel skrow${d.enabled ? "" : " off"}"><div class="sct t"><b>${esc(title)}</b><small>${esc(sub)}</small></div>${sw}${ed}${del}</div>`;
+      }).join("");
+      if (!list.length) html += `<div class="skn">No cleaning schedules on the robot.</div>`;
+      html += f ? this._skForm(f, dis) : list.length < 10 ? `<button class="lg cap skadd" data-act="sknew"${dis}>${svg("plus")}<span>New schedule</span></button>` : `<div class="skn">The robot keeps at most 10 schedules.</div>`;
+      html += `<div class="skn" role="status">${esc(this._skMsg || "")}</div>`;
+    }
+    // keep the focus on the same control across the redraw (the form is drawn in two panes, one shown)
+    const a = this._root.activeElement, fk = a && a.closest && a.closest(".sk") ? a.dataset.fk : null, pane = fk ? a.closest(".sk") : null;
+    this.$$(".sk").forEach((e) => { e.innerHTML = html; });
+    if (pane) { const back = pane.querySelector(`[data-fk="${fk}"]`); if (back) back.focus(); }
+  }
+  _skSel(fk, label, opts, v, dis) {
+    const all = typeof v === "number" && !opts.some(([n]) => n === v) ? [...opts, [v, skLabel([], v)]] : opts;
+    return `<label><span>${label}</span><select data-fk="${fk}"${dis}>${all.map(([n, l]) => `<option value="${n}"${n === v ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
+  }
+  _skForm(f, dis) {
+    const kinds = [["house", "Whole house"], ...(this._M ? [["rooms", "Rooms"]] : []), ["shortcut", "Shortcut"]];
+    const chips = (act, items, on) => `<div class="chips">${items.map(([v, l]) => `<button class="chip" data-act="${act}" data-v="${v}" data-fk="${act}:${v}" aria-pressed="${on(v)}"${dis}>${esc(l)}</button>`).join("")}</div>`;
+    let h = `<div class="lg panel skf t"><b>${f.id == null ? "New schedule" : "Change schedule"}</b>`;
+    if (f.id == null) h += chips("skkind", kinds, (v) => v === f.kind);
+    h += `<label><span>Time</span><input type="time" data-fk="time" value="${esc(f.time)}"${dis}></label>`;
+    h += `<div class="skl"><span>Days</span><small>${f.days.length ? "" : "None ticked: once"}</small></div>` + chips("skday", SK_DAYS.map((d, i) => [i, d]), (i) => f.days.includes(+i));
+    if (f.kind === "house") {
+      const s = f.house;
+      h += this._skSel("house.suction", "Suction", SK_SUCTION, s.suction, dis) + this._skSel("house.clean_type", "Cleaning", SK_HOUSE, s.clean_type, dis)
+        + this._skSel("house.water", "Water", SK_WATER, s.water, dis) + this._skSel("house.times", "Passes", SK_PASSES, s.times, dis)
+        + this._skSel("house.route", "Route", SK_ROUTE, s.route, dis);
+    } else if (f.kind === "rooms") {
+      const plan = this._M ? this._M.rooms.map((r) => [r.id, r.name]) : [], ids = plan.map(([id]) => id);
+      const gone = f.pick.filter((id) => !ids.includes(id)); // rooms of the entry the plan does not have: kept, shown by id
+      h += `<div class="skl"><span>Rooms</span><small>In the order ticked</small></div>` + chips("skroom", [...plan, ...gone.map((id) => [id, `Room ${id}`])], (id) => f.pick.includes(+id));
+      const mixed = f.rooms.length > 1 && SK_SET.some((k) => f.rooms.some((r) => r[k] !== f.rooms[0][k]));
+      if (mixed) h += `<small>The rooms have their own settings. A setting changed here applies to every ticked room.</small>`;
+      const s = f.set;
+      h += this._skSel("set.suction", "Suction", SK_SUCTION, s.suction, dis) + this._skSel("set.clean_type", "Cleaning", SK_ROOM, s.clean_type, dis)
+        + this._skSel("set.water", "Water", SK_WATER, s.water, dis) + this._skSel("set.times", "Passes", SK_PASSES, s.times, dis)
+        + this._skSel("set.route", "Route", SK_ROUTE, s.route, dis);
+    } else {
+      const l = this.attr("shortcuts", "shortcuts"), sc = (Array.isArray(l) ? l : []).filter((s) => Number.isInteger(+s.id)).map((s) => [+s.id, s.name || `Shortcut ${s.id}`]);
+      if (f.shortcut != null && !sc.some(([id]) => id === f.shortcut)) sc.push([f.shortcut, `Shortcut ${f.shortcut} (not on the robot)`]);
+      h += sc.length ? this._skSel("shortcut", "Shortcut", f.shortcut == null ? [[-1, "Choose…"], ...sc] : sc, f.shortcut == null ? -1 : f.shortcut, dis)
+        : `<small>No shortcuts on the robot. They are made on the add-on's map page.</small>`;
+    }
+    h += `<label><span>Enabled</span><button class="sw" role="switch" data-act="skenabled" data-fk="enabled" aria-checked="${!!f.enabled}" aria-label="Enabled"${dis}></button></label>`;
+    h += `<div class="skacts"><button class="lg cap" data-act="skcancel" data-fk="cancel">Cancel</button><button class="lg cap tint${this._skBusy === "save" ? " sending" : ""}" data-act="sksave" data-fk="save"${dis}>Save</button></div></div>`;
+    return h;
+  }
+  _skClick(act, b) {
+    const f = this._skf, id = +b.dataset.id;
+    switch (act) {
+      case "sk": this._skOpen = !this._skOpen; if (!this._skOpen) { this._skf = null; this._skArm = null; } this._skMsg = ""; break;
+      case "sknew": this._skf = skNew(); this._skMsg = ""; break;
+      case "skedit": { const d = this._skList().find((x) => x.id === id), g = d && schedFromEntry(d); if (g) { this._skf = g; this._skMsg = ""; } break; }
+      case "skcancel": this._skf = null; this._skMsg = ""; break;
+      case "skkind": if (f) f.kind = b.dataset.v; break;
+      case "skday": if (f) { const i = +b.dataset.v; f.days = f.days.includes(i) ? f.days.filter((x) => x !== i) : [...f.days, i]; } break;
+      case "skroom": if (f) { const r = +b.dataset.v; f.pick = f.pick.includes(r) ? f.pick.filter((x) => x !== r) : [...f.pick, r]; } break;
+      case "skenabled": if (f) f.enabled = !f.enabled; break;
+      case "skon": this._skSend("mova_schedule_enable", { id, enabled: b.dataset.on === "true" }, "on:" + id, b.dataset.on === "true" ? "Schedule switched on." : "Schedule switched off."); return;
+      case "skdel":
+        if (this._skArm !== id) { this._skArm = id; clearTimeout(this._skArmT); this._skArmT = setTimeout(() => { this._skArm = null; this._skRender(); }, 4000); break; }
+        this._skArm = null; this._skSend("mova_schedule_delete", { id }, "del:" + id, "Schedule deleted."); return;
+      case "sksave": {
+        if (!f) return;
+        const why = !/^\d\d:\d\d$/.test(f.time || "") ? "Choose a time." : f.kind === "rooms" && !f.pick.length ? "Tick at least one room."
+          : f.kind === "shortcut" && f.shortcut == null ? "Choose a shortcut." : "";
+        if (why) { this._skMsg = why; break; }
+        this._skSend("mova_schedule", schedBody(f), "save", f.id == null ? "Schedule saved on the robot." : "Schedule changed.", true); return;
+      }
+    }
+    this._skRender();
+  }
+  _skChange(el) {
+    const f = this._skf, fk = el.dataset.fk; if (!f || !fk) return;
+    if (fk === "time") { f.time = el.value; return; } // no redraw: the field keeps its own value
+    const v = +el.value;
+    if (fk === "shortcut") f.shortcut = v >= 0 ? v : null;
+    else if (fk.startsWith("house.")) f.house[fk.slice(6)] = v;
+    else if (fk.startsWith("set.")) { const k = fk.slice(4); f.set[k] = v; if (!f.touched.includes(k)) f.touched.push(k); }
+    this._skRender();
+  }
+  // one write through Home Assistant at a time; the list follows when the add-on has read the robot's list back
+  async _skSend(name, body, busy, done, closes) {
+    if (this._skBusy || !this._hass) return;
+    this._skBusy = busy; this._skMsg = "Sending to the robot…"; this._skRender();
+    const r = await this._rest(name, { body });
+    this._skBusy = null;
+    if (r.ok) { this._skMsg = done; if (closes) this._skf = null; }
+    else this._skMsg = this._skWhy(r);
+    this._skRender();
+  }
+  _skWhy(r) {
+    if (r.missing) return "Not set up in Home Assistant: add the package docs/ha/mova_schedules.yaml.";
+    if (!r.status) return "Home Assistant did not send it.";
+    const e = typeof r.body.error === "string" ? r.body.error : `HTTP ${r.status}`;
+    return `Not done: ${e}.` + (typeof r.body.before === "string" ? " The add-on kept a copy of the list from before." : "");
   }
 }
 

@@ -287,7 +287,7 @@ def test_startup_smoke_every_provider_route_and_suffix(tls_files, tmp_path, fake
             kinds = [type(p) for p in app.ctx.providers]
             assert kinds == [tasks.Tasks, station.Station, settings.Settings, gallery.Gallery, rooms.Rooms,
                              mapedit.MapEdit, onboard.Onboard, entry.SetupRoutes, setup_page.SetupPage,
-                             map_page.MapPage, shortcuts.Shortcuts, cruise.Cruise, camera.FillLight,
+                             map_page.MapPage, shortcuts.Shortcuts, cruise.Cruise, extras.Schedules, camera.FillLight,
                              teasepet.TeasePet, takephoto.TakePhoto]
             edit, page = app.ctx.providers[5], app.ctx.providers[9]
             assert page._destructive() is edit.destructive_enabled is False and page._live_frame() is None
@@ -323,6 +323,7 @@ def test_phase3_providers_wired(tls_files, tmp_path):
                 sel = by[rooms.Rooms].map_id  # B: rooms.Rooms(store, sel)
                 assert sel.func is rooms.selected_map_id and sel.args == (app.forward.saved_map_file,)
                 assert by[shortcuts.Shortcuts].map_id is sel and by[cruise.Cruise].map_id is sel  # B: two providers
+                assert by[extras.Schedules].map_id is sel  # GET /api/schedules names the selected map
                 saved = by[shortcuts.Shortcuts].saved_model  # room check without a live frame
                 assert app.uploads_handler.on_frame is app.take_frame  # live map uploads (/1) feed the live frame
                 assert saved.func is rooms.selected_model and saved.args == (app.forward.saved_map_file,)

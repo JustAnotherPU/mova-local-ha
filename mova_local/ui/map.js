@@ -161,6 +161,71 @@ function weekText(week) {
   return on.length ? on.join(" ") : "once";
 }
 
+// Cleaning schedules (8.2, EXTRAS §3.4-3.8). GET api/schedules gives entries as the add-on decodes them, with names
+// for suction, route and cleaning type; the write body (POST api/extras/schedule) takes the numbers. This page
+// creates and edits whole-house, rooms and shortcut entries; other kinds are listed, toggled and deleted only.
+const SCHED_SUCTION = {Quiet: 0, Standard: 1, Turbo: 2, Max: 3};  // extras.SUCTION
+const SCHED_ROUTE = {Standard: 1, Intensive: 2, Deep: 3, Quick: 4};  // extras.ROUTE
+const SCHED_HOUSE_TYPE = {vacuum: 1, vacuum_and_mop: 2, mop: 3, mop_after_vacuum: 4};  // extras.HOUSE_TYPE
+const SCHED_ROOM_TYPE = {vacuum: 0, mop: 1, vacuum_and_mop: 2, mop_after_vacuum: 3};  // extras.ROOM_TYPE
+const SCHED_KIND = {"whole-house": "house", rooms: "rooms", quick: "shortcut"};  // decoded type -> body kind
+const SCHED_LABEL = {"whole-house": "Whole house", rooms: "Rooms", zones: "Zones", quick: "Shortcut",
+                     cleangenius: "CleanGenius", unknown: "Unknown"};
+
+// A name back to its number; a number the decoder had no name for stays a number. Anything else: null.
+function unname(names, v) {
+  if (typeof v === "number") return v;
+  return Object.prototype.hasOwnProperty.call(names, v) ? names[v] : null;
+}
+
+// A decoded entry as form values, or null when this page does not edit it (its kind, or enable 3: invalid).
+function scheduleForm(d) {
+  const kind = d && d.enable !== 3 ? SCHED_KIND[d.type] : undefined;
+  if (!kind) return null;
+  const s = d.settings || {};
+  const f = {id: d.id, kind, time: d.time, days: d.days.slice(), enabled: !!d.enabled};
+  if (kind === "house") {
+    Object.assign(f, {suction: unname(SCHED_SUCTION, s.suction), route: unname(SCHED_ROUTE, s.route), water: s.water,
+                      clean_type: unname(SCHED_HOUSE_TYPE, s.clean_type), times: s.times});
+  } else if (kind === "rooms") {
+    f.rooms = (s.rooms || []).map(r => ({room: r.room, times: r.times, route: unname(SCHED_ROUTE, r.route),
+      suction: unname(SCHED_SUCTION, r.suction), clean_type: unname(SCHED_ROOM_TYPE, r.clean_type), water: r.water}));
+  } else {
+    f.shortcut = s.command_id;
+  }
+  return f;
+}
+
+// The body of POST api/extras/schedule (EXTRAS §3.6) from form values; id only when an entry is replaced.
+function scheduleBody(f) {
+  const body = {time: f.time, days: f.days.slice().sort((a, b) => a - b), enabled: !!f.enabled, kind: f.kind};
+  if (f.id !== null && f.id !== undefined) body.id = f.id;
+  if (f.kind === "house") {
+    for (const k of ["suction", "route", "water", "clean_type", "times"]) body[k] = f[k];
+  } else if (f.kind === "rooms") {
+    body.rooms = f.rooms.map(r => ({room: r.room, times: r.times, route: r.route, suction: r.suction,
+                                    clean_type: r.clean_type, water: r.water}));
+  } else {
+    body.shortcut = f.shortcut;
+  }
+  return body;
+}
+
+// One line for a decoded entry. roomName(id) and shortcutName(id) give a name or null.
+function scheduleText(d, roomName, shortcutName) {
+  if (d.type === "unknown") return "Schedule the add-on cannot read";
+  const days = d.days.length ? d.days.map(i => DAYS[i]).join(" ") : "once";
+  const s = d.settings || {}, name = (n, id, what) => n || what + " " + id;
+  let what = SCHED_LABEL[d.type] || d.type;
+  if (d.type === "whole-house") what += ": " + s.suction + ", " + String(s.clean_type).replace(/_/g, " ") + ", " +
+    s.times + (s.times === 1 ? " pass" : " passes");
+  else if (d.type === "rooms") what += ": " + s.rooms.map(r => name(roomName(r.room), r.room, "room")).join(", ");
+  else if (d.type === "quick") what += ": " + name(shortcutName(s.command_id), s.command_id, "shortcut");
+  else if (d.type === "zones") what += ": " + s.zones.length;
+  else if (d.type === "cleangenius" && s.rooms.length) what += ": " + s.rooms.map(r => name(roomName(r), r, "room")).join(", ");
+  return d.time + ", " + days + ", " + what + ", " + (d.enabled ? "on" : "off");
+}
+
 // ---------------------------------------------------------------- talking to the add-on
 
 async function request(method, path, body) {
@@ -215,7 +280,7 @@ const TEMP_NAME = "temporary map", NEW_MAP = "new map";  // mapedit.TEMP_NAME, m
 const CUSTOM_CLEAN = 25;  // the app's own shortcut: never renamed, edited or deleted
 const S = {map: null, edits: null, editsWhy: "", vault: null, vaultWhy: "", rooms: null, roomsWhy: "",
            lists: null, changed: new Set(), carpetAdd: [], carpetRemove: new Set(), furn: null, furnRead: null, cruisePoints: [],
-           shortcuts: null, shortcutsWhy: "", scTasks: {}, cruise: null, cruiseWhy: "", dnd: null, dndWhy: "",
+           shortcuts: null, shortcutsWhy: "", scTasks: {}, sched: null, schedWhy: "", schedId: null, cruise: null, cruiseWhy: "", dnd: null, dndWhy: "",
            mf: null, drag: null, splitLine: null, busy: false};
 
 function $(id) { return document.getElementById(id); }
@@ -368,6 +433,12 @@ async function loadShortcuts() {
   S.shortcutsWhy = res.status === 200 ? "" : why(res);
 }
 
+async function loadSchedules() {
+  const res = await get("api/schedules");
+  if (res.status === 200 && res.data && Array.isArray(res.data.schedules)) S.sched = res.data;
+  S.schedWhy = res.status === 200 ? "" : why(res);
+}
+
 async function loadCruise() {
   const res = await get("api/cruise");
   if (res.status === 200 && res.data && Array.isArray(res.data.tasks)) S.cruise = res.data;
@@ -381,7 +452,7 @@ async function loadDnd() {
 }
 
 async function loadTasks() {
-  await Promise.all([loadShortcuts(), loadCruise(), loadDnd()]);
+  await Promise.all([loadShortcuts(), loadSchedules(), loadCruise(), loadDnd()]);
 }
 
 // ---------------------------------------------------------------- rendering
@@ -434,6 +505,7 @@ function render() {
 
 function renderTasks() {
   renderShortcuts();
+  renderSchedules();
   renderCruise();
   renderDnd();
 }
@@ -743,6 +815,199 @@ function renderShortcutRooms() {
     body.append(tr);
   }
   restoreValues(body, kept);
+}
+
+// ---- cleaning schedules (8.2)
+
+// defaults: vacuum and mop, as the glass card (house clean type 2, room clean type 2)
+const SCHED_NEW = {id: null, kind: "house", time: "09:00", days: [1, 2, 3, 4, 5], enabled: true, suction: 1, route: 1,
+                   water: 16, clean_type: 2, times: 1, rooms: [], shortcut: null};
+const SCHED_ROOM = {suction: 1, water: 16, times: 1, clean_type: 2, route: 1};  // a room ticked for the first time
+const ROUTES = [[1, "Standard"], [2, "Intensive"], [3, "Deep"], [4, "Quick"]];
+const HOUSE_TYPES = [[1, "Vacuum"], [2, "Vacuum and mop"], [3, "Mop"], [4, "Mop after vacuum"]];
+const PASSES = [[1, "1 pass"], [2, "2 passes"], [3, "3 passes"]];
+
+// The water levels of WETNESS, plus the entry's own level (1..32) when it is none of them.
+function waterOptions(v) {
+  return typeof v === "number" && !WETNESS.some(([w]) => w === v) ? [...WETNESS, [v, "Level " + v]] : WETNESS;
+}
+
+function withValue(options, v) {
+  return typeof v === "number" && !options.some(([o]) => o === v) ? [...options, [v, "Value " + v]] : options;
+}
+
+function shortcutName(id) {
+  const s = S.shortcuts ? S.shortcuts.shortcuts.find(x => x.id === id) : null;
+  return s ? s.name : null;
+}
+
+function roomName(id) {
+  const r = room(id);
+  return r ? r.name : null;
+}
+
+function renderSchedules() {
+  const list = $("sched-list"), data = S.sched;
+  list.replaceChildren();
+  $("sched-note").textContent = S.schedWhy ? "Schedules not read: " + S.schedWhy :
+    data ? data.schedules.length + " of " + data.max + " schedules." : "";
+  for (const d of data ? data.schedules : []) {
+    const li = el("li"), row = el("div", "row"), id = d.id, label = "schedule " + (id === null ? "?" : id);
+    row.append(el("span", null, scheduleText(d, roomName, shortcutName)));
+    if (typeof id === "number" && d.enable !== 3) {
+      row.append(button(d.enabled ? "Disable" : "Enable", "sched-enable", {id, enabled: !d.enabled},
+        (d.enabled ? "Disable " : "Enable ") + label));
+    }
+    if (scheduleForm(d)) row.append(button("Change", "sched-edit", {id}, "Change " + label + " in the form below"));
+    if (typeof id === "number") row.append(button("Delete", "sched-delete", {id}, "Delete " + label));
+    li.append(row);
+    list.append(li);
+  }
+  if (data && !data.schedules.length) list.append(el("li", null, "No cleaning schedules."));
+  fill("sched-sc", (S.shortcuts ? S.shortcuts.shortcuts : []).map(s => [s.id, s.name + " (id " + s.id + ")"]));
+  renderSchedRooms(null);
+}
+
+// The form from form values f (a new schedule, or one picked with Change). Returns the entry's rooms that are not
+// on the current map: they are left out of the table, so a save drops them.
+function schedFill(f) {
+  S.schedId = f.id;
+  $("sched-form-title").textContent = f.id === null ? "New schedule" : "Change schedule " + f.id;
+  $("sched-save").textContent = f.id === null ? "Save schedule" : "Save schedule " + f.id;
+  $("sched-kind").value = f.kind;
+  $("sched-kind").disabled = f.id !== null;  // a replace never changes the kind (EXTRAS §3.6)
+  $("sched-time").value = f.time;
+  $("sched-enabled").checked = f.enabled;
+  DAYS.forEach((d, i) => { $("sched-d" + i).checked = f.days.includes(i); });
+  const house = f.kind === "house" ? f : SCHED_NEW;
+  $("sched-house").replaceChildren(
+    select("sched-suction", "Suction", withValue(SUCTION.map((t, i) => [i, t]), house.suction), house.suction),
+    select("sched-water", "Water", waterOptions(house.water), house.water),
+    select("sched-type", "Cleaning", withValue(HOUSE_TYPES, house.clean_type), house.clean_type),
+    select("sched-times", "Passes", PASSES, house.times),
+    select("sched-route", "Route", withValue(ROUTES, house.route), house.route));
+  if (f.kind === "shortcut" && f.shortcut !== null) {
+    if (!S.shortcuts || !S.shortcuts.shortcuts.some(s => s.id === f.shortcut)) {
+      fill("sched-sc", [...(S.shortcuts ? S.shortcuts.shortcuts : []).map(s => [s.id, s.name + " (id " + s.id + ")"]),
+                        [f.shortcut, "Shortcut " + f.shortcut + " (not on the robot)"]]);
+    }
+    $("sched-sc").value = String(f.shortcut);
+  }
+  const missing = renderSchedRooms(f.kind === "rooms" ? f.rooms : []);
+  onSchedKind();
+  return missing;
+}
+
+// The rooms table: the edited schedule's rooms first, in its order, then the map's other rooms. picked: the rows to
+// set (a fill), or null to keep what is on the page (a re-render).
+function renderSchedRooms(picked) {
+  const body = $("sched-rooms-body"), kept = picked === null ? keepValues(body) : null;
+  const order = picked === null ? (body.dataset.order || "").split(",").filter(Boolean).map(Number) : picked.map(r => r.room);
+  const visible = rooms().filter(r => !r.hidden), ids = visible.map(r => r.id);
+  const rows = [...order.filter(id => ids.includes(id)), ...ids.filter(id => !order.includes(id))];
+  body.dataset.order = order.join(",");
+  body.replaceChildren();
+  for (const id of rows) {
+    const r = room(id), set = (picked || []).find(x => x.room === id) || SCHED_ROOM;
+    const tr = el("tr"), th = el("th", null, r.name + " (" + id + ")");
+    th.scope = "row";
+    tr.append(th);
+    const cells = [checkbox("schu-" + id, "Clean " + r.name, picked !== null && set !== SCHED_ROOM),
+      select("schs-" + id, "Suction in " + r.name, withValue(SUCTION.map((t, i) => [i, t]), set.suction), set.suction),
+      select("schw-" + id, "Water in " + r.name, waterOptions(set.water), set.water),
+      select("scht-" + id, "Passes in " + r.name, PASSES, set.times),
+      select("schc-" + id, "Cleaning in " + r.name, withValue(CLEAN_TYPES, set.clean_type), set.clean_type),
+      select("schr-" + id, "Route in " + r.name, withValue(ROUTES, set.route), set.route)];
+    for (const c of cells) {
+      const td = el("td");
+      td.append(c);
+      tr.append(td);
+    }
+    body.append(tr);
+  }
+  if (kept) restoreValues(body, kept);
+  return (picked || []).filter(r => !ids.includes(r.room)).map(r => r.room);  // rooms of the entry not on the map
+}
+
+function onSchedKind() {
+  const kind = $("sched-kind").value;
+  $("sched-house").hidden = kind !== "house";
+  $("sched-rooms").hidden = kind !== "rooms";
+  $("sched-shortcut").hidden = kind !== "shortcut";
+}
+
+// The form as form values (scheduleBody turns them into the request), or a text saying what is missing.
+function schedRead() {
+  const kind = $("sched-kind").value, time = $("sched-time").value;
+  if (!time) return "Pick a time.";
+  const f = {id: S.schedId, kind, time, enabled: $("sched-enabled").checked,
+             days: DAYS.map((d, i) => i).filter(i => $("sched-d" + i).checked)};
+  if (kind === "house") {
+    Object.assign(f, {suction: int("sched-suction"), water: int("sched-water"), clean_type: int("sched-type"),
+                      times: int("sched-times"), route: int("sched-route")});
+  } else if (kind === "rooms") {
+    const order = [...$("sched-rooms-body").querySelectorAll("tr")].map(tr => Number(tr.querySelector("input").id.slice(5)));
+    f.rooms = order.filter(id => $("schu-" + id).checked).map(id => ({room: id, suction: int("schs-" + id),
+      water: int("schw-" + id), times: int("scht-" + id), clean_type: int("schc-" + id), route: int("schr-" + id)}));
+    if (!f.rooms.length) return rooms().length ? "Tick at least one room." : "Rooms need the map: none loaded yet.";
+  } else {
+    f.shortcut = int("sched-sc");
+    if (f.shortcut === null) return "Pick a shortcut. Shortcuts are made in the section above.";
+  }
+  return f;
+}
+
+// A refused write that left the list changed (EXTRAS §3.5 rule 6) names it; the add-on kept the list as it was.
+function schedSaid(res) {
+  if (!ok(res) && res.data && typeof res.data.before === "string") {
+    return "Not done (" + res.status + "): " + why(res) + ". The add-on kept the list as it was before, in its " +
+      "data folder (schedules_before_write.*.txt).";
+  }
+  return null;
+}
+
+async function schedAfter(res, done) {
+  const warn = schedSaid(res);
+  await after(res, done, true);
+  if (warn) say(warn);
+}
+
+async function doSchedSave() {
+  const f = schedRead();
+  if (typeof f === "string") {
+    say(f);
+    return;
+  }
+  const res = await post("api/extras/schedule", scheduleBody(f));
+  if (ok(res)) schedFill(SCHED_NEW);
+  await schedAfter(res, f.id === null ? "Schedule created." : "Schedule " + f.id + " changed.");
+}
+
+async function doSchedNew() {
+  schedFill(SCHED_NEW);
+  say("");
+}
+
+async function doSchedEdit(b) {
+  const id = Number(b.dataset.id), d = S.sched ? S.sched.schedules.find(x => x.id === id) : null, f = d && scheduleForm(d);
+  if (!f) return;
+  const missing = schedFill(f);
+  $("sched-form-title").scrollIntoView({block: "start"});
+  say("Schedule " + id + " is in the form. Change it, then save." + (missing.length ? " Rooms " + missing.join(", ") +
+    " of this schedule are not on the current map, so saving leaves them out." : ""));
+}
+
+async function doSchedEnable(b) {
+  const id = Number(b.dataset.id), enabled = b.dataset.enabled === "true";
+  const res = await post("api/extras/schedule_enable", {id, enabled});
+  await schedAfter(res, "Schedule " + id + (enabled ? " enabled." : " disabled."));
+}
+
+async function doSchedDelete(b) {
+  const id = Number(b.dataset.id);
+  const res = await post("api/extras/schedule_delete", {id});
+  if (ok(res) && S.schedId === id) schedFill(SCHED_NEW);
+  await schedAfter(res, "Schedule " + id + " deleted.");
 }
 
 function renderCruise() {
@@ -1594,6 +1859,7 @@ const CLICKS = {
   "carpets-send": doSendCarpets, "furn-send": doSendFurniture, "furn-discard": doFurnDiscard,
   "wall-minus": () => doWallStep(-100), "wall-plus": () => doWallStep(100), "wall-send": doSendWall, "wall-reset": doResetWalls,
   "floors-send": doFloorsAll, "sc-reload": doTasksReload, "sc-create": doShortcutCreate, "sc-delete": doShortcutDelete,
+  "sched-reload": doTasksReload, "sched-save": doSchedSave, "sched-new": doSchedNew,
   "cruise-reload": doTasksReload, "cruise-create": doCruiseCreate, "cruise-clear": doCruiseClear,
   "dnd-reload": doTasksReload, "dnd-add": doDndAdd, "mf-read": doMultiFloorRead, "map-select": doSelectMap, "mf-on": doMultiFloorOn,
   "mf-off": doMultiFloorOff,
@@ -1607,12 +1873,13 @@ const ROW_ACTIONS = {
   "carpet-remove": doCarpetRemove, "carpet-drop": doCarpetDrop, "carpet-cleanset": doCarpetCleanset,
   "furn-nudge": doFurnNudge, "furn-rotate": doFurnRotate, "furn-remove": doFurnRemove,
   "sc-tasks": doShortcutTasks, "sc-run": doShortcutRun, "sc-rename": doShortcutRename, "sc-pin": doShortcutPin, "sc-edit": doShortcutEdit,
+  "sched-enable": doSchedEnable, "sched-edit": doSchedEdit, "sched-delete": doSchedDelete,
   "cruise-enable": doCruiseEnable, "cruise-delete": doCruiseDelete, "cruise-point-remove": doCruisePointRemove,
   "dnd-enable": doDndEnable, "dnd-delete": doDndDelete,
 };
 const INPUTS = {
   "draw-mode": onMode, "x-merge-a": renderHints, "x-split-room": renderHints, "x-temp-action": renderHints,
-  "sc-delete-id": renderShortcutHint, "wall-pick": onWallPick, "wall-pos": renderOverlay,
+  "sc-delete-id": renderShortcutHint, "sched-kind": onSchedKind, "wall-pick": onWallPick, "wall-pos": renderOverlay,
 };
 const POINTER = {
   "pointerdown": onDown, "pointermove": onMove, "pointerup": onUp, "pointercancel": onCancel,
@@ -1645,6 +1912,7 @@ async function load() {
   wire();
   await Promise.all([refresh(), loadTasks()]);
   renderTasks();
+  schedFill(SCHED_NEW);
 }
 
 if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", load);

@@ -274,6 +274,11 @@ Creates a whole-house, rooms, zones, shortcut or CleanGenius schedule, or replac
 - Robot: action 8/1 with piid 3 = the id as a decimal string [observed].
 - Response: as in §3.5, without `entry`.
 
+### 3.8a Reading schedules, and who calls these routes
+- `GET /api/schedules` (provider `extras.Schedules`, peer class `ha`): one fresh read of 8.2. It answers `{"ok", "schedules": [<decoded entries, §3.4>], "max": 10, "map_id": <selected map id or null>}`, or 409 "schedule list unreadable". It writes nothing, holds no lock and never logs the value (§2.5). The read updates the robot cache, so `sensor.<P>_schedules` follows. It is a provider route because `/api/extras/*` takes POST only.
+- The map page (ingress) reads with it and writes through §3.6-3.8. It makes and changes `house`, `rooms` and `shortcut` entries; zones, CleanGenius and unknown entries are listed, switched and deleted only.
+- The glass card reads the `schedules` attribute of `sensor.<P>_schedules` and writes through three `rest_command`s, `mova_schedule`, `mova_schedule_enable` and `mova_schedule_delete`, in the package [ha/mova_schedules.yaml](ha/mova_schedules.yaml). Each sends the card's `body` unchanged. The card makes the same three kinds as the map page.
+
 ### 3.9 Shortcuts (`/api/shortcuts`, phase 3, `shortcuts.py`)
 Saved multi-step cleans of the vendor app, over action 4/8 with piid 10 = compact JSON `{"cmd", "params"}` (report tasks.md; Tasshack `dreame/device.py:3785-3801, 6317-6400`). Live-tested 06/12: create, rename, pin, edit, run (4/8 path and POST /api/shortcuts/run), delete.
 - `GET /api/shortcuts` (peer `ha`): one fresh 4.48 read, `{"shortcuts": [{"id", "name", "running", "pinned"}], "max": 10, "map_id"}`.

@@ -230,6 +230,54 @@
   </div>
 </section>
 
+<section aria-labelledby="h-sched">
+  <h2 id="h-sched">Cleaning schedules</h2>
+  <p id="sched-note" class="note"></p>
+  <button type="button" id="sched-reload">Read schedules again</button>
+  <ul id="sched-list" aria-label="Cleaning schedules"></ul>
+  <h3 id="sched-form-title">New schedule</h3>
+  <p class="note">Each save reads the robot's list first, keeps a copy in the add-on and checks afterwards that no
+    other schedule was lost. Whole house, rooms and shortcut schedules can be made and changed here; the others
+    only switched on or off, or deleted.</p>
+  <div class="row">
+    <label for="sched-kind">Kind</label>
+    <select id="sched-kind">
+      <option value="house">Whole house</option>
+      <option value="rooms">Rooms</option>
+      <option value="shortcut">Shortcut</option>
+    </select>
+    <label for="sched-time">Time</label><input id="sched-time" type="time">
+    <input id="sched-enabled" type="checkbox" checked><label for="sched-enabled">Enabled</label>
+  </div>
+  <div class="row" role="group" aria-label="Days (none: once)">
+    <input id="sched-d0" type="checkbox"><label for="sched-d0">Sun</label>
+    <input id="sched-d1" type="checkbox"><label for="sched-d1">Mon</label>
+    <input id="sched-d2" type="checkbox"><label for="sched-d2">Tue</label>
+    <input id="sched-d3" type="checkbox"><label for="sched-d3">Wed</label>
+    <input id="sched-d4" type="checkbox"><label for="sched-d4">Thu</label>
+    <input id="sched-d5" type="checkbox"><label for="sched-d5">Fri</label>
+    <input id="sched-d6" type="checkbox"><label for="sched-d6">Sat</label>
+    <span class="hint">No day ticked: once.</span>
+  </div>
+  <div id="sched-house" class="row"></div>
+  <div id="sched-rooms" class="scroll" hidden>
+    <table>
+      <caption>Tick the rooms the schedule cleans</caption>
+      <thead><tr><th scope="col">Room</th><th scope="col">Use</th><th scope="col">Suction</th>
+        <th scope="col">Water</th><th scope="col">Passes</th><th scope="col">Cleaning</th>
+        <th scope="col">Route</th></tr></thead>
+      <tbody id="sched-rooms-body"></tbody>
+    </table>
+  </div>
+  <div id="sched-shortcut" class="row" hidden>
+    <label for="sched-sc">Shortcut</label><select id="sched-sc"></select>
+  </div>
+  <div class="row">
+    <button type="button" id="sched-save">Save schedule</button>
+    <button type="button" id="sched-new">New schedule (clear the form)</button>
+  </div>
+</section>
+
 <section aria-labelledby="h-cruise">
   <h2 id="h-cruise">Cruise schedules</h2>
   <p id="cruise-note" class="note"></p>
