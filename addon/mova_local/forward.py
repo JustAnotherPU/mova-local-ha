@@ -50,6 +50,7 @@ class Forward:
         self.obstacles = []  # [[x, y, type]] of the newest laser_obstacle of this task
         file = store.root / PATH_FILE
         self._load(file.read_text(errors="replace") if file.exists() else "")
+        self._pass_at = file.stat().st_mtime if self._pass else 0.0  # when that mark was set: the last write
         broker.on_robot_publish(self._on_publish)
 
     def _load(self, path):
@@ -207,15 +208,17 @@ class Forward:
         dock with a cleaning record that says completed, and the mop task opens about 20 s later, still on the dock.
         A task that opens like that (on the dock, within PASS_GAP of such a record, after a task of this path read
         "mopping after sweeping") is the mop pass: the path goes on with a pass mark instead of starting again.
+        While no point has come since the mark, a task that opens within PASS_GAP of it is the same mop pass (the state
+        flapped); a later one is a new clean, since the mop task closed without a point.
         A first look that finds a task open keeps the path only if it can be this task's (written since it began)."""
         c = self.cache
         if c is None or ((4, 1) not in c and (4, 7) not in c):
             return  # nothing read yet: unknown, never a transition
         now, t = entities.task_open(c), time.time()
-        if self._task is False and now and self._pass is None:  # a pending mark: the state flapped between the passes
-            if self._after and self._completed is not None and t - self._completed < PASS_GAP and entities.on_dock(c) \
-                    and self.points and _pass_of(self.points, len(self.points) - 1) == 1:
-                self._pass = 2  # one mop pass per job
+        if self._task is False and now and not (self._pass and t - self._pass_at < PASS_GAP):
+            if self._pass is None and self._after and self._completed is not None and t - self._completed < PASS_GAP \
+                    and entities.on_dock(c) and self.points and _pass_of(self.points, len(self.points) - 1) == 1:
+                self._pass, self._pass_at = 2, t  # one mop pass per job
                 self._set_path(self.path + "P2,0")
             else:
                 self.clear_path()

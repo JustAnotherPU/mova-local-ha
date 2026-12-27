@@ -236,6 +236,30 @@ def test_a_new_clean_after_a_sweep_pass_is_a_new_job(tmp_path, monkeypatch, case
     assert f.points == [] and "P2" not in f.path
 
 
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize("dt, kept", [(20, True), (fw.PASS_GAP, False), (3 * 86400, False)])
+def test_a_mop_pass_without_a_point_expires(tmp_path, monkeypatch, dt, kept, restart):
+    """The mop task opens and closes without a point: its mark holds for PASS_GAP, then the next task is a new clean."""
+    f, cache, task, clock = job(tmp_path, monkeypatch)
+    task(False, docked=True)
+    f.on_event(4, 1, record(int(clock[0]) - 600, minutes=10))
+    task(True, dt=20, docked=True)
+    marked = clock[0]
+    os.utime(tmp_path / PATH_FILE, (marked, marked))  # the test's clock, as the write of the mark
+    task(False, dt=0, docked=True)
+    f.on_event(4, 1, record(int(clock[0]), minutes=0))  # a record of the empty pass starts no second mop pass
+    if restart:
+        f = forward_at(tmp_path, cache)
+        f._watch_task()  # the first look finds no task open
+    clock[0] = marked + dt
+    cache[(4, 7)] = (1, 0)
+    f._watch_task()
+    assert f.points == ([[0, 0, "S"], [10, 0]] if kept else [])
+    assert (tmp_path / PATH_FILE).read_text() == f.path == ("S0,0L10,0P2,0" if kept else "")
+    f._collect(frame({"tr": "S50,50L1,0"}))
+    assert f.points[-2:] == ([[50, 50, "S", 2], [51, 50]] if kept else [[50, 50, "S"], [51, 50]])
+
+
 def test_a_restart_mid_task_keeps_the_path_only_if_it_is_this_tasks(tmp_path, monkeypatch):
     f = forward_at(tmp_path)
     f._collect(frame({"tr": "S0,0L10,0"}))
