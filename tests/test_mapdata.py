@@ -240,6 +240,21 @@ def test_from_frame_bad_tail():
     assert mapdata.from_frame(f)["raw"] is None
 
 
+def rism(map_id):
+    return frames.encode(frame(map_id=map_id, tail={"ris": 2}))
+
+
+@pytest.mark.parametrize("tail, want", [
+    ({"curid": 3}, 3), ({"curid": "3"}, 3),  # a task frame, a docked frame or history map
+    ({"rism": rism(3)}, 3), ({"curid": "3", "rism": rism(3)}, 3),
+    ({"curid": "3", "rism": rism(4)}, None),  # they disagree: unknown
+    ({"curid": 3, "rism": "!!"}, 3), ({"curid": "x", "rism": rism(3)}, 3), ({"curid": -1, "rism": ["x"]}, None),
+    ({"curid": 0}, None), ({"curid": "0"}, None), ({"curid": 0, "rism": rism(3)}, 3),  # 0: no saved map
+    ({}, None)])  # never the header id
+def test_the_saved_map_a_frame_belongs_to(tail, want):
+    assert mapdata.saved_map_id(frame(map_id=1, tail=tail)) == want
+
+
 # ---------- saved-map list ----------
 
 def saved_doc():

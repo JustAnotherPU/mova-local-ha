@@ -142,7 +142,8 @@ Push, robot to cloud, on `/status/...` [observed]:
    - Re-encode: zlib (default level; the integration only inflates, and the robot itself uses a fast level) then standard base64. Leave every other byte alone [observed].
    - Why: live P-frames carry a temporary map id, and the integration drops frames whose map id differs from the map it holds [observed].
    - The live frame files `/0` and `/1` (§7) are served with the same rewrite (HA-INTEGRATION.md §3.10) [observed].
-   - Saved map id = bytes 0-1 of the first decodable `mapstr[].map` blob in upload file `/9` (§7). If there is no saved map yet, forward unchanged. Re-read lazily until found [observed].
+   - A history map (named by event 4.1 piid 9) has a temporary map id in its header too. Its saved map is the tail's `curid`, or the header id of the frame in the tail's `rism` (ENTITIES §6.7) [observed].
+   - Saved map id = bytes 0-1 of the `mapstr[].map` blob in upload file `/9` whose map id is `curr_id`, else of the first decodable one (§7). If there is no saved map yet, forward unchanged. Re-read lazily until found [observed].
    - No `9.frame` file is needed [observed].
 4. Path collection (feeds the synthetic I-frame in HA-INTEGRATION.md §5 and the path of ENTITIES.md §6.7): from each live frame, read the JSON tail (after the pixel block) and its `tr` string. Append it to a persisted path string unless the string already ends with it. Keep at most 8000 points, cut at whole tokens (ENTITIES §6.7). Clear it when a task opens, from the robot's state (ENTITIES §6.7); a relayed start (siid 2 aiid 1) no longer clears it [observed].
 

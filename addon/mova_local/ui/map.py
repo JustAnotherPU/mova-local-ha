@@ -242,7 +242,10 @@ class MapPage:
         return 200, {**view, "tracks": [start for start, _item, stored in history if stored]}, {}
 
     def _track(self, start, history):
-        """A past clean from its history map: the path_view shape plus the record's basics, else 404 with the reason."""
+        """A past clean from its history map: the path_view shape plus the record's basics, else 404 with the reason.
+        map_id: the saved map the robot was using when that clean ended, by the id it had then (mapdata.saved_map_id),
+        None when the history map does not say or its two signs disagree; saved_maps: the ids of the saved maps now.
+        Ids change when the robot updates a map, so one that is not in saved_maps says nothing (ENTITIES §6.7)."""
         item = next((item for s, item, _stored in history if s == start), None)
         frame, reason = self._gallery._history_frame(item) if item else (None, "no such clean")
         found = history_track(frame) if frame is not None else None
@@ -251,6 +254,9 @@ class MapPage:
         points, k, obstacles = found
         args = item[3]
         area, minutes = (args.get(p) if type(args.get(p)) is int else None for p in (3, 2))
+        maps = (self._selected()[0] or {}).get("maps", ())
         return 200, {"id": f"t{start}", "from": 0, "n": len(points), "k": k, "points": points, "obstacles": obstacles,
-                     "start": start, "map_id": frame.map_id, "area": area, "minutes": minutes,
+                     "start": start, "map_id": mapdata.saved_map_id(frame),
+                     "saved_maps": [m["map_id"] for m in maps if m["map_id"] is not None],
+                     "area": area, "minutes": minutes,
                      "completed": args.get(13) == 1 or args.get(13) is True}, {}

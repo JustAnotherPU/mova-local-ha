@@ -1958,7 +1958,8 @@ class MovaGlassCard extends HTMLElement {
   _when(t) { return new Date(t * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); }
   _trackLine() {
     const b = this._ht.rec; if (!b) return `No path for that clean${this._ht.why ? ` (${esc(this._ht.why)})` : ""}`;
-    const other = b.map_id != null && this._M && String(b.map_id) !== String(this._M.map_id);
+    // "another map": that clean's and the plan's are two maps the robot has now. Ids change when the robot updates a map, so one it no longer has says nothing
+    const ids = [b.map_id, this._M.map_id].map(String), now = (b.saved_maps || []).map(String), other = ids[0] !== ids[1] && ids.every((id) => now.includes(id));
     const k = new Set(this._ht.pts.filter((p) => p.length >= 3).map((p) => p[2])), what = k.has("W") || (k.has("S") && k.has("M")) ? "Vacuum and mop" : k.has("M") ? "Mop" : "Vacuum";
     return [`<b>${what}</b>`, b.area != null && `<b>${+b.area} m²</b>`, `<b>${+b.minutes || 0} min</b>`, other && "another map"].filter(Boolean).join(" · ");
   }

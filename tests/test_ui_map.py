@@ -536,13 +536,32 @@ def test_past_cleans_come_from_the_robots_history_maps(tmp_path):
     record(1700003000, "ali_dreame/hist/gone")
     assert get_path(p)[1]["tracks"] == [1700001000, 1700000000]  # newest first; encrypted and missing left out
     status, body, _ = get_path(p, "track=1700000000")
-    assert status == 200 and body["id"] == "t1700000000" and body["map_id"] == 22 and body["k"] == 1
+    assert status == 200 and body["id"] == "t1700000000" and body["k"] == 1
     assert body["points"] == [[0, 0, "S"], [100, 0], [100, 100], [0, 200, "M"], [50, 200]] and body["n"] == 5
     assert body["obstacles"] == [[10, 20, None], [1, 2, 3]]
     assert (body["start"], body["area"], body["minutes"], body["completed"]) == (1700000000, 25, 30, True)
     for start, reason in ((1700001000, "no path in its history map"), (1700002000, "encrypted"),
                           (1700003000, "not stored"), (1, "no such clean")):
         assert get_path(p, f"track={start}") == (404, {"available": False, "reason": reason}, {})
+
+
+@pytest.mark.parametrize("tail, map_id", [({"curid": "3"}, 3), ({"curid": 5}, 5), ({"curid": 4}, 4),  # 4: no longer saved
+                                          ({"curid": 0}, None), ({}, None)])
+def test_a_past_clean_names_its_saved_map(tmp_path, tail, map_id):
+    """The history map's own header id is a session counter (1 where the saved map is 3 on a MOVA V50): never served."""
+    from test_forward import forward_at, saved_list
+    from test_gallery import frame as gframe
+    from mova_local import gallery
+    store, saved = Store(tmp_path), tmp_path / "9"
+    saved.write_bytes(saved_list(*(frames.encode(gframe(map_id=n)) for n in (3, 5)), "undecodable"))
+    (tmp_path / "uploads").mkdir()
+    (tmp_path / "uploads" / "hist").write_text(frames.encode(gframe(map_id=1, tail={"tr": "S0,0L100,0", **tail})))
+    store.append_event(4, 1, [{"piid": 8, "value": 1700000000}, {"piid": 9, "value": "hist"}], t=1700000060)
+    p = page.MapPage(lambda: saved, lambda: None, forward=forward_at(tmp_path),
+                     gallery=gallery.Gallery(store, lambda: None, False))
+    status, body, _ = get_path(p, "track=1700000000")
+    assert status == 200 and body["points"] == [[0, 0, "S"], [100, 0]]
+    assert (body["map_id"], body["saved_maps"]) == (map_id, [3, 5])
 
 
 def test_api_map_without_a_saved_map(tmp_path):
