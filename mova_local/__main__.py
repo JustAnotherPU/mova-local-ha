@@ -17,7 +17,8 @@ Setup routes (peer class "ingress", provider SetupRoutes):
                                 every PREFLIGHT_PERIOD s. Port results of the listeners this process holds come from
                                 the check made before they bound (a re-check would read "in_use").
     POST /api/setup/restart     {} -> 200 {"ok": true, "restarting": true}; the Supervisor restarts this add-on a moment
-                                after the answer went out. 503 without SUPERVISOR_TOKEN.
+                                after the answer went out. In plain Docker (MOVA_LOCAL_STANDALONE=1) the process ends itself
+                                and the restart policy starts it again. Otherwise 503 without SUPERVISOR_TOKEN.
     POST /api/map/request       {} -> 6/1 through ctx.call, docked too (the built-in request_map skips docked); the
                                 reply's I-frame (extras._iframe) becomes forward.live and ctx.map. 502 without one.
 """
@@ -421,6 +422,11 @@ class SetupRoutes:
         if body:
             return 400, {"ok": False, "error": "send {}"}, {}
         token = _token()
+        if token is None and os.environ.get("MOVA_LOCAL_STANDALONE") == "1":
+            # plain Docker: the container's restart policy starts it again
+            asyncio.get_running_loop().call_later(RESTART_DELAY, os.kill, os.getpid(), signal.SIGTERM)
+            log.info("restart requested from the setup page")
+            return 200, {"ok": True, "restarting": True}, {}
         if token is None:
             return 503, {"ok": False, "error": "no Supervisor token: restart the add-on from its page"}, {}
 

@@ -11,7 +11,8 @@ The add-on is the main way to run MOVA Local. If your Home Assistant has no Supe
 - **Set `mqtt_host`.** The add-on can't ask the Supervisor for the Mosquitto add-on.
 - **Give the add-on Home Assistant's API:** set `ha_url` to `http://127.0.0.1:8123` (your Home Assistant's port on this host) and `ha_token` to a long-lived access token (your Home Assistant profile, Security tab). The add-on then checks the entity ids, sets the robot's time zone and runs say and the assistant as it does under the Supervisor. `ha_url` must be `http://127.0.0.1:<port>` or `http://[::1]:<port>`, not `localhost`, which the image may look up through DNS: the add-on speaks plain HTTP to it, so the token never leaves the host. Keep `data/options.json` readable by root only (below), since it holds the token.
 - **Without a token, set `entity_id_check` to `false`,** but first check in Home Assistant that `sensor.<device name>_state` does not exist yet (for "Dreame X40 Ultra": `sensor.dreame_x40_ultra_state`). The check normally asks Home Assistant through the Supervisor. Without it the add-on publishes only the few extras entities. If the id is already taken, the new entities get `_2` ids.
-- **Not available:** the restart button on the setup page. Restart the container instead. Without `ha_token`, say, the assistant and the time zone sync are not available either.
+- **The restart button on the setup page stops the container,** and Docker starts it again if it has a restart policy (`restart: unless-stopped` in `docker/compose.yaml`). Without one it stays stopped.
+- **Not available without `ha_token`:** say, the assistant and the time zone sync.
 
 ## Setup
 

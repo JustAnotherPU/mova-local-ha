@@ -2,6 +2,7 @@
 and the robot check names the vendor's usual broker port."""
 import asyncio
 import json
+import signal
 
 import pytest
 from test_main import fakes, wcfg  # noqa: F401  (fixture)
@@ -255,3 +256,20 @@ def test_start_applies_ha_url_only_without_supervisor(tmp_path, fakes, monkeypat
         _real_start(monkeypatch, tmp_path, token, True, check, ha_url=url, ha_token=HA_TOKEN)
     assert (say.HA == url) is used and (say._direct_token == HA_TOKEN) is used
     assert HA_TOKEN not in caplog.text
+
+
+def test_restart_in_plain_docker(monkeypatch):
+    """Without a Supervisor the process ends itself, and the container's restart policy starts it again."""
+    sent = []
+    monkeypatch.setattr(entry, "RESTART_DELAY", 0)
+    monkeypatch.setattr(entry.os, "kill", lambda pid, sig: sent.append((pid, sig)))
+    monkeypatch.delenv("SUPERVISOR_TOKEN", raising=False)
+
+    async def ask():
+        status = (await entry.SetupRoutes(None)._restart(None, None, {}))[0]
+        await asyncio.sleep(0.01)
+        return status
+    monkeypatch.delenv("MOVA_LOCAL_STANDALONE", raising=False)
+    assert (asyncio.run(ask()), sent) == (503, [])
+    monkeypatch.setenv("MOVA_LOCAL_STANDALONE", "1")
+    assert (asyncio.run(ask()), sent) == (200, [(entry.os.getpid(), signal.SIGTERM)])
