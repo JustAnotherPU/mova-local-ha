@@ -142,10 +142,29 @@ def test_cap_per_pass(tmp_path):
 
 
 def test_no_upload_stops_the_pass(tmp_path, monkeypatch):
-    monkeypatch.setattr(photos, "ANSWER_WITHIN", 0.05)
+    monkeypatch.setattr(photo_export, "WAIT", 0.05)
     monkeypatch.setattr(photos, "POLL", 0.01)
     ex, ctx, _ = make(tmp_path, [ob(PHOTO), ob(PET)], upload=False)
     assert run_pass(ex, ctx) == 0 and len(requests(ctx)) == 1  # the second one-time path is not spent
+
+
+def test_slow_upload_within_local_wait_is_saved_without_backoff(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(photos, "ANSWER_WITHIN", 0.05)  # the cloud call's limit: too short for this upload
+    monkeypatch.setattr(photo_export, "WAIT", 0.6)
+    monkeypatch.setattr(photos, "POLL", 0.01)
+    caplog.set_level(logging.WARNING, logger="mova_local.photo_export")
+    ex, ctx, store = make(tmp_path, [ob(PHOTO)], upload=False)
+    real = ctx.call
+
+    async def call(*a, **kw):
+        result = await real(*a, **kw)
+        body = json.loads(a[1]["in"][0]["value"])
+        asyncio.get_running_loop().call_later(0.15, put, store, f"camera/{body['object']}", JPEG)
+        return result
+    ctx.call = call
+    assert run_pass(ex, ctx) == 1
+    assert ex.status()["last_upload_failed"] is None and ex.status()["requests_held_until"] is None
+    assert not [r for r in caplog.records if "brought no photo" in r.message]
 
 
 def test_pass_stops_when_the_robot_leaves_the_dock(tmp_path):
@@ -357,7 +376,7 @@ def test_fresh_uploads_that_are_not_jpeg_cost_one_path_per_backoff(tmp_path, mon
 
 
 def test_no_upload_holds_requests_until_its_late_arrival(tmp_path, monkeypatch):
-    monkeypatch.setattr(photos, "ANSWER_WITHIN", 0.05)
+    monkeypatch.setattr(photo_export, "WAIT", 0.05)
     monkeypatch.setattr(photos, "POLL", 0.01)
     ex, ctx, store = make(tmp_path, [ob(PHOTO), ob(PET, kind="158")], upload=False)
     assert run_pass(ex, ctx) == 0 and len(requests(ctx)) == 1

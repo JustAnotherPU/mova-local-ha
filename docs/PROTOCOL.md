@@ -112,7 +112,7 @@ Reply, robot to cloud, on `/recv/...` [observed]:
 - Match on top-level `id`. Resolve the waiting request with `data.result`.
 - `get_properties` result is a list of `{"did","siid","piid","value","code"}`; `code` 0 means valid.
 - `action` result is a dict with `code` and `out` (list of `{"piid","value"}`).
-- Some methods get no reply at all (`vendor_lic`) [unverified]. Use a timeout (the reference uses 8 s for its own calls, 10 s for camera calls, 15 s when relaying the integration) [observed].
+- Some methods get no reply at all (`vendor_lic`) [unverified]. Use a timeout (the reference uses 8 s for its own calls, 10 s for camera calls, 15 s when relaying the integration) [observed]. The add-on waits 20 s for its own and camera calls, for a weak link [inferred].
 - If publishing fails because the robot is not connected, fail the request at once instead of waiting [observed].
 
 Push, robot to cloud, on `/status/...` [observed]:

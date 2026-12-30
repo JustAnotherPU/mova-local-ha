@@ -6,6 +6,7 @@ from conftest import DID, Client, http_request
 from test_cloud_api import CTRL, RESULT, app_ctx, ctrl, reply, run
 
 from mova_local import photos
+from mova_local.store import Store
 
 PATH = "/file-bridge/user/getDeiviceFile"
 JPEG = b"\xff\xd8\xff\xe0" + b"photo-bytes"
@@ -58,6 +59,23 @@ def test_photo_requested_once_then_served_from_cache(tls_files, tmp_path):
             await c.nothing()
             assert len(seen) == 1  # robot-publish counter unchanged by the second request
     run(go())
+
+
+def test_explicit_wait_outlives_the_cloud_window(tmp_path, monkeypatch):
+    monkeypatch.setattr(photos, "ANSWER_WITHIN", 0.05)
+    monkeypatch.setattr(photos, "POLL", 0.01)
+    store = Store(tmp_path)
+
+    class Robot:
+        async def call(self, *a):
+            def arrive():
+                p = store.resolve_upload("camera/aiimg_42.jpg")
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(JPEG)
+            asyncio.get_running_loop().call_later(0.15, arrive)
+            return {"code": 0}
+    p = photos.Photos(Robot(), store)
+    assert asyncio.run(p.get("/data/record/ai_image/42.jpg", wait=0.6)) == JPEG
 
 
 def test_late_arrival_is_picked_up_on_a_later_call(tls_files, tmp_path, monkeypatch):

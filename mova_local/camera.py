@@ -38,7 +38,7 @@ from .robot import RobotError
 log = logging.getLogger(__name__)
 
 SIID = 10001
-CALL_TIMEOUT = 10.0  # PROTOCOL §4.3: the reference's timeout for camera calls
+CALL_TIMEOUT = 20.0  # PROTOCOL §4.3: the reference waits 10 s for camera calls; inferred: more for a weak link
 # VIDEO §4.1 constants
 CLIP_S = 10.0
 FPS = 15
@@ -46,9 +46,11 @@ WINDOW = 6
 IDLE_STOP = 45.0
 GAP = 6.0
 UPLOAD_DELAY = 0.3
-NO_PART = 10.0
-PART_STALL = 15.0
-UPLOAD_MAX = 90.0
+# inferred: twice the reference's 10/15 s and 90 s, so that a slow upload over a weak link (1 Mbit/s, some loss) is
+# not taken for a stuck clip
+NO_PART = 20.0
+PART_STALL = 30.0
+UPLOAD_MAX = 180.0
 FAIL_WAIT = 2.0
 FIRST_SEGMENT_WAIT = 25.0  # §4.3
 MAX_FAILS = 3  # inferred: consecutive failed clips that end the loop until the next index.m3u8 request
@@ -65,11 +67,11 @@ RT_CONNECT_TIMEOUT = 5.0
 RT_READ_TIMEOUT = 20.0
 # live 12/12 (V50, fw 4.3.9): after a monitor start the robot's video service takes ~1 s (camera used a minute ago) to
 # ~15 s (cold) before it answers. A pull asked before that is never answered on its connection; a fresh pull after
-# it streams at once. The hub ends an unanswered pull after ~1 s (xnet ANSWER_WAIT), so pulls are repeated, on the
+# it streams at once. The hub ends an unanswered pull after xnet ANSWER_WAIT (3.5 s), so pulls are repeated, on the
 # same monitor, until one streams. No new pull RT_TOTAL after the first request (the Dreame wait for the hub, XP2P_WAIT,
-# included): Home Assistant gives a stream source 30 s, and a pull started then is answered or given up about 1 s
-# later. A tester's L40s first opens after an add-on restart streamed from pulls started 23.7 and 23.9 s after the
-# request. RT_ATTEMPTS bounds pulls that fail at once.
+# included): Home Assistant gives a stream source 30 s, and the hub read of a pull started then ends RT_LAST_READ
+# later, which can be before the puller's own ANSWER_WAIT. A tester's L40s first opens after an add-on restart streamed
+# from pulls started 23.7 and 23.9 s after the request. RT_ATTEMPTS bounds pulls that fail at once.
 RT_ATTEMPTS = 30
 RT_TOTAL = 27.0
 # live 14/12 (V50): out of Do Not Disturb the robot's video service can also stay silent for over 27 s after a
@@ -99,7 +101,7 @@ HEAL_DELAY = 1.0  # s: the start's 502 reaches the client before the add-on goes
 # Only while the monitor gave video in the last RT_WARM (or was started then): a dead one is not kept for ever.
 RT_LINGER = 20.0
 RT_WARM = 60.0
-RT_LAST_READ = 2.0  # a pull's hub read ends by RT_TOTAL + RT_LAST_READ: answer or give-up (~1 s) fits, start < 30 s
+RT_LAST_READ = 2.0  # a pull's hub read ends by RT_TOTAL + RT_LAST_READ, start < 30 s (the last pull can be cut early)
 # PLAN3 B1: {code, fail, pin_check}; while it holds, no PIN verify is sent. PIN-equivalent (pin_check falls to 10^4
 # guesses for a 4-digit PIN), so it is written 0600 like setup.json (Store.write_atomic).
 PIN_LATCH = "pin_latch.json"
@@ -915,7 +917,7 @@ class Camera:
         except Busy as e:
             return 409, {"error": str(e)}, {}
         except (ClipFailed, *CALL_ERRORS) as e:
-            log.warning("real-time start failed: %s", e)
+            log.warning("real-time start failed: %s", str(e) or type(e).__name__)  # str(TimeoutError()) is empty
             return 502, {"error": "camera start failed"}, {}  # inferred: status for a failed open
         if before is not None and self._rt is before:
             since = "camera still open"
@@ -1057,7 +1059,7 @@ class Camera:
                 except PinLocked:
                     raise  # a latch ends the loop at once: no more rounds (S0 report)
                 except (ClipFailed, OSError, ValueError, *CALL_ERRORS) as e:
-                    self.error = str(e)[:200]
+                    self.error = str(e)[:200] or type(e).__name__  # str(TimeoutError()) is empty
                     log.warning("clip failed: %s", self.error)
                     await self._interupt(session)
                     fails += 1
@@ -1066,7 +1068,7 @@ class Camera:
                     await asyncio.sleep(FAIL_WAIT)
             log.info("clip loop idle, stopping")
         except (ClipFailed, *CALL_ERRORS) as e:
-            self.error = str(e)[:200]
+            self.error = str(e)[:200] or type(e).__name__
             log.warning("clip loop stopped: %s", self.error)
             self._drop_segments()
         finally:

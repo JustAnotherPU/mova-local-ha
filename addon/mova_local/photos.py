@@ -104,8 +104,10 @@ class Photos:
             except OSError:
                 pass
 
-    async def get(self, filename):
-        """JPEG bytes for data/record/ai_image/<id>.jpg, or None (the caller answers 404)."""
+    async def get(self, filename, wait=None):
+        """JPEG bytes for data/record/ai_image/<id>.jpg, or None (the caller answers 404).
+        wait: seconds to wait for the upload from the request (default ANSWER_WITHIN, the cloud call's 15 s limit);
+        photo_export passes a longer wait, because the robot can upload the JPEG after that window."""
         # observed (live, fw 4.3.9): the integration sends the name with a leading slash
         m = FILENAME.fullmatch(filename.removeprefix("/")) if isinstance(filename, str) else None
         if m is None:
@@ -157,7 +159,8 @@ class Photos:
                 log.info("robot refused the photo upload, code %.16r", result.get("code"))
                 self._forget(obj, pwd)
                 return None
-            while self._mono() - start < ANSWER_WITHIN:
+            deadline = ANSWER_WITHIN if wait is None else wait
+            while self._mono() - start < deadline:
                 await asyncio.sleep(POLL)
                 data = await asyncio.to_thread(self._take, cache, arrival)
                 if data is not None:

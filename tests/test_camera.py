@@ -347,6 +347,36 @@ def test_old_segments_are_never_served_once_clips_fail(tmp_path, fast, monkeypat
     run(go())
 
 
+def test_a_clip_that_times_out_is_named_in_the_log_and_the_error(tmp_path, fast, monkeypatch, caplog):
+    """str(TimeoutError()) is empty: the log and the stored error still say what failed."""
+    async def clip(self, session, name):
+        raise TimeoutError()
+
+    async def go():
+        robot, cam = fake_camera(tmp_path, bot_answer)
+        monkeypatch.setattr(camera.Camera, "_clip", clip)
+        monkeypatch.setattr(camera, "MAX_FAILS", 1)
+        cam.hit()
+        cam.start()
+        await until(lambda: not cam.running)
+        assert cam.error and "TimeoutError" in cam.error
+        assert "clip failed: TimeoutError" in caplog.text
+    run(go())
+
+
+def test_a_real_time_start_that_times_out_is_named_in_the_log(tmp_path, monkeypatch, caplog):
+    async def open_viewer(self):
+        raise TimeoutError()
+
+    async def go():
+        robot, cam = fake_camera(tmp_path, bot_answer, rt_url="http://192.0.2.1/live.flv")
+        monkeypatch.setattr(camera.Camera, "open_viewer", open_viewer)
+        status, body, _ = await cam._rt_response()
+        assert (status, body["error"]) == (502, "camera start failed")
+        assert "real-time start failed: TimeoutError" in caplog.text
+    run(go())
+
+
 def test_a_good_clip_resets_the_failure_count(tmp_path, fast, monkeypatch):
     script = iter([False, False, True, False, False, True, False, False, False, True])
     calls = []

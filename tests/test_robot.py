@@ -352,6 +352,63 @@ async def answer_entity(c, values=None):
     assert seen == list(ENTITY)
 
 
+def test_property_read_is_tried_once_more_after_a_timeout(tls_files, tmp_path, monkeypatch):
+    """One lost reply on a weak link: the same read is asked again, as a new call."""
+    from mova_local import robot as r
+
+    async def body(b, robot, c):
+        monkeypatch.setattr(r.Robot.get_properties, "__defaults__", (0.3, INTERNAL))
+        task = asyncio.create_task(robot._get_with_retry([r.CORE[0]]))
+        first = await ctrl(c)  # lost: no reply
+        second = await ctrl(c)
+        assert first["id"] != second["id"] and first["params"] == second["params"]
+        await reply(c, second["id"], items_for(second, {r.CORE[0]: 1}))
+        assert (await task)[0]["value"] == 1
+    with_robot(tls_files, tmp_path, body)
+
+
+def test_property_read_gives_up_after_the_second_timeout(tls_files, tmp_path, monkeypatch):
+    from mova_local import robot as r
+
+    async def body(b, robot, c):
+        monkeypatch.setattr(r.Robot.get_properties, "__defaults__", (0.3, INTERNAL))
+        task = asyncio.create_task(robot._get_with_retry([r.CORE[0]]))
+        await ctrl(c)
+        await ctrl(c)
+        with pytest.raises(TimeoutError):
+            await task
+    with_robot(tls_files, tmp_path, body)
+
+
+def test_one_lost_reply_does_not_fail_the_poll(tls_files, tmp_path, monkeypatch, caplog):
+    """The poll loop reads through _get_with_retry: the full read completes without POLL_RETRY."""
+    from mova_local import robot as r
+
+    async def go():
+        b = Broker(DID)
+        robot = Robot(b, Guard(Store(tmp_path)), CFG_ALL, clock=lambda: NOW, poll_delay=0.1)
+        monkeypatch.setattr(r, "SAFETY_IDLE", 30.0)
+        monkeypatch.setattr(r, "SAFETY_BUSY", 30.0)
+        monkeypatch.setattr(r, "POLL_RETRY", 30.0)
+        monkeypatch.setattr(r.Robot.get_properties, "__defaults__", (0.3, INTERNAL))
+        async with running(tls_files, broker=b) as (_, port):
+            c = await Client.open(port, ROBOT)
+            await c.subscribe(CTRL, RESULT)
+            docked = {(3, 2): 1, (4, 7): 0, (4, 1): 6}
+            await ctrl(c)  # the first CORE block: its reply is lost
+            for block in (r.CORE, r.EXTRA, r.ENTITY):
+                seen = []
+                while len(seen) < len(block):
+                    cmd = await ctrl(c)
+                    seen += [(p["siid"], p["piid"]) for p in cmd["params"]]
+                    await reply(c, cmd["id"], items_for(cmd, docked))
+                assert seen == list(block)
+            await asyncio.sleep(0.05)
+            assert robot.polled and "property poll failed" not in caplog.text
+            c.close()
+    run(go())
+
+
 def test_entity_block_lists_what_the_entities_read():
     from mova_local.robot import CORE, ENTITY, EXTRA
     assert len(ENTITY) == len(set(ENTITY)) and not set(ENTITY) & (set(CORE) | set(EXTRA))
@@ -437,7 +494,7 @@ def test_failed_poll_retries_after_poll_retry_not_the_safety_tick(tls_files, tmp
             await c.subscribe(CTRL, RESULT)
             docked = {(3, 2): 1, (4, 7): 0, (4, 1): 6}
             # first read fails: the robot answers the first CORE block with an error (stands in for the TimeoutError
-            # seen live; both land in the same `failed` path, and an error reply avoids the 8 s call timeout here)
+            # seen live; both land in the same `failed` path, and an error reply avoids the call timeout here)
             first = await ctrl(c)
             assert first["params"][0]["siid"] == r.CORE[0][0]
             await c.publish(RECV, dumps({"id": first["id"], "data": {"id": first["id"], "error": {"code": -1}}}))

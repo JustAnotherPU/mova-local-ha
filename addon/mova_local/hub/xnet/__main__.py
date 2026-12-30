@@ -27,7 +27,9 @@ STALL = 15.0  # inferred: give up after 15 s without data
 # connection. Without an answer by then, stop, so that the caller opens a fresh connection (camera.RT_ATTEMPTS).
 # An L40s Pro Ultra (fw 4.3.9_3909) answered in 66 to 93 ms, and its unanswered pulls stayed silent for 2 s [observed
 # by a tester, PR #19].
-ANSWER_WAIT = 1.0
+# inferred: 3.5 s and not 1 s, because on a weak link (about -77 dBm, round trips of 1-2.6 s, some loss) a real answer
+# can take longer than 1 s [observed, r9419h fw 4.3.9]
+ANSWER_WAIT = 3.5
 FIRST_DATA_WAIT = 3.0  # after the answer: the V50 sends its first bytes within 0.1 s; a later start is not cut at 1 s
 STATUS_TIMEOUT = 10.0  # inferred
 TAIL = 1.5  # let the tail play before closing
