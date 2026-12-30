@@ -25,6 +25,10 @@ Under Shortcuts, the line "Schedule: N set" opens the robot's cleaning schedules
 
 The card writes through three `rest_command`s. Add them with the package [docs/ha/mova_schedules.yaml](../docs/ha/mova_schedules.yaml). Without it, a change says "Not set up in Home Assistant". With several robots, a change goes to the robot whose list the card shows. The list comes from `sensor.<prefix>_schedules` and updates a few seconds after a change, once the add-on has read the robot's list back. The add-on keeps a copy of the list from before each change and refuses to report success if another schedule went missing.
 
+## Reset buttons
+
+On the Care tab, the two parts under "Next care" can have a Reset button, to press after you cleaned or replaced the part. The card shows it only for the parts whose reset button is enabled in Home Assistant. The add-on publishes these disabled: open the device's page in Home Assistant and enable `button.<prefix>_reset_main_brush`, `_reset_side_brush`, `_reset_filter`, `_reset_sensor` or `_reset_wheel`. Tap Reset twice within 5 seconds: a reset puts the robot's counter back to 100 % and can't be undone.
+
 ## Floor plan
 
 The card draws a saved snapshot of the robot's map. Export it once from two of the add-on's routes, `GET /api/map` and `GET /api/rooms`, on its web port 8099. They answer only loopback, Home Assistant and the ingress proxy. The add-on uses the host network, so run this in a shell on that host's network:

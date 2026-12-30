@@ -403,6 +403,9 @@ svg.g{width:20px;height:20px;flex:none;fill:currentColor}
 .nrow{display:flex;align-items:center;gap:14px;min-height:60px;border-radius:30px;padding:8px 20px}
 .nrow .dot{width:10px;height:10px;border-radius:50%;flex:none;background:currentColor}
 .nrow div{flex:1;min-width:0}
+.nrst{flex:none;min-height:44px;padding:0 16px;margin-right:-10px;border:0;border-radius:22px;background:var(--fill);color:inherit;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.nrst.arm{background:#C62828;color:#fff}
+.nrst.send{opacity:.6}
 .nrow b{display:block;font-size:16px;font-weight:700}
 .nrow select{flex:none;max-width:55%;min-height:44px;font:inherit;font-size:16px;font-weight:600;color:var(--label);background:transparent;border:0;cursor:pointer;text-align:right;text-align-last:right}
 .nrow select option{color:#000;background:#fff}
@@ -1308,7 +1311,7 @@ class MovaGlassCard extends HTMLElement {
     };
     Object.keys(TANKS).forEach((k) => { if (k !== "mop_pad") this._e[k] = id("sensor", k); });
     WASH.forEach(([k, d]) => { this._e[k] = id(d, k); });
-    CARE.forEach(([k]) => { this._e[k] = id("sensor", `${k}_left`); this._e[k + "_h"] = id("sensor", `${k}_time_left`); });
+    CARE.forEach(([k]) => { this._e[k + "_rst"] = id("button", `reset_${k.replace("_dirty", "")}`); this._e[k] = id("sensor", `${k}_left`); this._e[k + "_h"] = id("sensor", `${k}_time_left`); });
     this._M = buildModel(config); this._zKey = null;
     this._planKey = null; this._sel = []; this._zone = null;
     if (this._root) this._full();
@@ -1667,6 +1670,7 @@ class MovaGlassCard extends HTMLElement {
       case "home": this.call("home", "vacuum", "return_to_base", {}, vac); break;
       case "locate": this.call("locate", "vacuum", "locate", {}, vac); break;
       case "mode": if (b.dataset.o !== this._modeKey()) this.call("mode:" + b.dataset.o, "select", "select_option", { option: b.dataset.o }, { entity_id: E.mode }); break;
+      case "creset": this._careReset(b.dataset.k); break;
       case "wash": this.call("wash", "button", "press", {}, { entity_id: E.btnWash }); break;
       case "dry": this.call("dry", "button", "press", {}, { entity_id: E.btnDry }); break;
       case "empty": this.call("empty", "button", "press", {}, { entity_id: E.btnEmpty }); break;
@@ -2247,8 +2251,27 @@ class MovaGlassCard extends HTMLElement {
   }
 
   // ---------- care + shortcuts ----------
+  // two taps, because a reset cannot be undone; only parts whose reset button is enabled in Home Assistant
+  _rst(k) {
+    const s = this.sv(k + "_rst");
+    if (!this.online || s === undefined || s === "unavailable") return "";
+    return this._pend["rst:" + k] ? "send" : this._arm && this._arm.k === k ? "arm" : "idle";
+  }
+  _careReset(k) {
+    const a = this._arm;
+    if (a && a.k === k) {
+      if (Date.now() - a.t < 500) return; // a double-click is not a confirmation
+      clearTimeout(this._armT); this._arm = null;
+      this.call("rst:" + k, "button", "press", {}, { entity_id: this._e[k + "_rst"] });
+    } else {
+      clearTimeout(this._armT); this._arm = { k, t: Date.now() };
+      this._armT = setTimeout(() => { this._arm = null; this._carePane(); }, 5000);
+    }
+    this._carePane();
+    const b = this.$(`.nrst[data-k="${k}"]`); if (b) b.focus({ preventScroll: true });
+  }
   _carePane() {
-    const rings = CARE.map(([k, n, act]) => ({ k, n, act, v: this.num(k), h: this.num(k + "_h") }));
+    const rings = CARE.map(([k, n, act]) => ({ k, n, act, v: this.num(k), h: this.num(k + "_h"), rst: this._rst(k) }));
     const rk = JSON.stringify(rings);
     if (rk !== this._ringsKey) {
       this._ringsKey = rk;
@@ -2259,7 +2282,7 @@ class MovaGlassCard extends HTMLElement {
       const low = rings.filter((r) => r.v != null).sort((a, b) => a.v - b.v).slice(0, 2);
       const items = (this.attr("maint", "items") || []).map((i) => typeof i === "string" ? i : i && (i.name || i.item)).filter(Boolean);
       this.$(".nlist:not(.washset)").innerHTML = items.map((i) => `<div class="lg panel nrow"><i class="dot" style="background:var(--amber);color:var(--amber)"></i><div class="t"><b>${esc(nice(String(i).replace(/_/g, " ")))}</b><small>Reported by the robot</small></div></div>`).join("")
-        + low.map((r) => { const c = r.v >= 70 ? "var(--green)" : r.v >= 40 ? "#C7D63A" : "var(--amber)"; return `<div class="lg panel nrow"><i class="dot" style="background:${c};color:${c}"></i><div class="t"><b>${r.act}</b><small>${r.n} at ${Math.round(r.v)} %${r.h != null ? ` · about ${Math.round(r.h)} h of use left` : ""}</small></div></div>`; }).join("");
+        + low.map((r) => { const c = r.v >= 70 ? "var(--green)" : r.v >= 40 ? "#C7D63A" : "var(--amber)"; return `<div class="lg panel nrow"><i class="dot" style="background:${c};color:${c}"></i><div class="t"><b>${r.act}</b><small>${r.n} at ${Math.round(r.v)} %${r.h != null ? ` · about ${Math.round(r.h)} h of use left` : ""}</small></div>${r.rst ? `<button class="nrst t ${r.rst}" data-act="creset" data-k="${r.k}" aria-label="${r.rst === "arm" ? "Tap again to reset" : "Reset"}: ${r.n}">${r.rst === "arm" ? "Tap again" : r.rst === "send" ? "Resetting" : "Reset"}</button>` : ""}</div>`; }).join("");
     }
     const tiles = [["clean_water_tank_status", "Clean water"], ["dirty_water_tank_status", "Dirty water"], ["dust_bag_status", "Dust bag"], ["detergent_status", "Detergent"], ["mop_pad", "Mop pads"]]
       .map(([k, n]) => { const [w, look] = this._look(k); return `<div class="lg panel stile ${look === "ok" ? "" : look === "off" ? "off" : "warn"}"><b class="t"><i></i>${esc(w)}</b><span class="t">${n}</span></div>`; }).join("");
