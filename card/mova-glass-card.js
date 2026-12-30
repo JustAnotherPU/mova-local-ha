@@ -343,7 +343,7 @@ svg.g{width:20px;height:20px;flex:none;fill:currentColor}
 .pfoot{position:absolute;left:6px;right:6px;bottom:0;height:34px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13.5px;font-weight:500;color:var(--label2)}
 .pfoot span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pfoot b{color:var(--label);font-weight:650}
-.pfoot .hist{flex:none;max-width:45%;font:inherit;color:var(--label);background:transparent;border:0;cursor:pointer}
+.pfoot .hist{flex:none;max-width:45%;field-sizing:content;font:inherit;color:var(--label);background:transparent;border:0;cursor:pointer}
 .setup{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:30px;font-size:15px;line-height:1.5;color:var(--label2)}
 .setup b{color:var(--label)}
 
