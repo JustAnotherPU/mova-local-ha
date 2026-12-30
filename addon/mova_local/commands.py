@@ -86,6 +86,7 @@ class Commands:
         to select before a room clean (option select_saved_map_before_room_clean, PROTOCOL §9), or None.
         segments(): HA segment id -> room id of the current map (§2.3), or None while no map is known."""
         self.robot, self.rooms, self.saved_map_id, self.segments = robot, rooms, saved_map_id, segments
+        self.hidden = set  # () -> the ids of rooms() the user has hidden: left out of a room clean
         self._map_waiting = False  # a 6/1 request waits for its reply
         self._last_step = -math.inf  # loop time of the last remote step sent
         self._last_move = -math.inf  # loop time of the last non-zero remote step sent
@@ -260,6 +261,12 @@ class Commands:
         if why:
             log.info("clean_segment refused: %s", why)
             return
+        hidden = self.hidden() & set(ids)
+        if hidden:  # as clean_segments does with a room that is not on the map: the others are still cleaned
+            log.info("clean_segment: hidden rooms left out: %s", sorted(hidden))
+            ids = [i for i in ids if i not in hidden]
+            if not ids:
+                return
         c = self.robot.cache
 
         def build():

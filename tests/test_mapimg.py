@@ -6,6 +6,7 @@ import base64
 import json
 import struct
 import zlib
+from types import SimpleNamespace
 from collections import Counter
 
 import pytest
@@ -153,6 +154,13 @@ def test_hidden_room_leaves_the_picture_when_asked(layout):
     assert mapimg.current_room(m, {"x": a["x"], "y": a["y"]}) is None
     assert mapimg.current_room(m, {"x": b["x"], "y": b["y"]}) == B_ID
     assert list(mapimg.ha_segments(m)) == [f"3_{B_ID}"]
+
+
+def test_in_a_hidden_room_the_robot_is_not_in_the_room_around_it():
+    box = {"x0": 0, "y0": 0, "x1": 1000, "y1": 1000}
+    m = SimpleNamespace(left=0, top=0, grid=50, width=1, height=1, room=b"\0", rooms={
+        "1": {**box, "room_id": 1}, "2": {**box, "x1": 400, "y1": 400, "room_id": 2, "hidden": True}})
+    assert mapimg.current_room(m, {"x": 200, "y": 200}) is None and mapimg.current_room(m, {"x": 700, "y": 700}) == 1
 
 
 def test_hidden_room_without_cells_keeps_the_map_size():

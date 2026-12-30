@@ -65,7 +65,7 @@ Fixed command table. Anything else is refused and logged by name. There is no pa
 
 | `command` | `params` | Validation | Robot call |
 |---|---|---|---|
-| `clean_segment` | `segments`: int or list of ints; `repeats`: int, optional | 1 to 32 distinct room ids, each one a room of the current map (§6.5) that is not hidden, else the whole command is refused; `repeats` 1..3, default 1; unknown keys refused; booleans are not ints | 4/1 as in §1, one item per room: `[id, repeats, suction, water, 1]`, `suction` = cached 4.4 (default 1), `water` = the mop pad humidity level 1..3 that the humidity select reads (§5.4: 28.1, else byte 2 of 4.23; default 2). On a robot with a self-wash base the integration sends that level here, not raw 4.5 [Tasshack: `clean_segment`, status `water_volume`; defaults inferred] |
+| `clean_segment` | `segments`: int or list of ints; `repeats`: int, optional | 1 to 32 distinct room ids, each one a room of the current map (§6.5), else the whole command is refused; hidden rooms are left out and the others cleaned; `repeats` 1..3, default 1; unknown keys refused; booleans are not ints | 4/1 as in §1, one item per room: `[id, repeats, suction, water, 1]`, `suction` = cached 4.4 (default 1), `water` = the mop pad humidity level 1..3 that the humidity select reads (§5.4: 28.1, else byte 2 of 4.23; default 2). On a robot with a self-wash base the integration sends that level here, not raw 4.5 [Tasshack: `clean_segment`, status `water_volume`; defaults inferred] |
 | `remote_control_move_step` | `rotation`: int, `velocity`: int | both required; `rotation` −180..180, `velocity` −300..300 [inferred from the page's values 0, ±45, 180 and 0, 200]; unknown keys refused | `set_properties` 4.15 as in §1. `audio` is `"true"` on the first step after 30 s without one, else `"false"` [Tasshack sends `true` once per session; the 30 s is inferred]. `random` = a fresh random integer |
 | `request_map` | none | | §6.4 map request |
 
@@ -386,7 +386,7 @@ From the saved map frame:
 
 Current room: the room of the grid cell under the robot pose; if that cell is no room, the smallest room box that contains the pose; else none.
 
-Hidden rooms (tail `delsr`: deleted or hidden in the app) stay in `rooms`, marked `"hidden": true`. They are not in the camera picture (§6.6), are never the current room, are not offered as `clean_area` segments, and `clean_segment` and room schedules refuse them. The map page still draws them, so they can be shown again.
+Hidden rooms (tail `delsr`: deleted or hidden in the app) stay in `rooms`, marked `"hidden": true`. They are not in the camera picture (§6.6), are never the current room, are not offered as `clean_area` segments, and are left out of a `clean_segment`. A room schedule can still name one, so a schedule from before the room was hidden can be saved. The map page still draws them, so they can be shown again.
 
 Attributes of `camera.<P>_map` (the page reads all of these) [observed keys]:
 

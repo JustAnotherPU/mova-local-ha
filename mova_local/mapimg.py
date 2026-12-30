@@ -440,7 +440,7 @@ def segments(live, task_open):
 
 
 def current_room(saved, pos):
-    """Room id under the pose; else the smallest box of a room not hidden containing it; else None (§6.5)."""
+    """Room id under the pose; else the smallest room box containing it; else None (§6.5), also for a hidden room."""
     if not pos:
         return None
     x, y = pos["x"], pos["y"]
@@ -450,8 +450,9 @@ def current_room(saved, pos):
         if 1 <= rid <= 63:
             return rid
     inside = [((r["x1"] - r["x0"]) * (r["y1"] - r["y0"]), r["room_id"]) for r in saved.rooms.values()
-              if not r.get("hidden") and r["x0"] <= x < r["x1"] and r["y0"] <= y < r["y1"]]
-    return min(inside)[1] if inside else None
+              if r["x0"] <= x < r["x1"] and r["y0"] <= y < r["y1"]]
+    rid = min(inside)[1] if inside else None
+    return None if rid is None or saved.rooms[str(rid)].get("hidden") else rid
 
 
 def camera_attributes(saved, live, on_dock, task_open):

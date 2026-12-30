@@ -187,12 +187,12 @@ def test_hidden_room_is_left_out_of_picture_segments_and_commands(tls_files, tmp
             assert ha.retained[IMAGE] == mapimg.build(frame, hide=True).png != mapimg.build(frame).png
             assert json.loads(ha.retained[ATTRS])["rooms"][str(B_ID)]["hidden"] is True
             assert list(json.loads(ha.retained[state])["segments"]) == [f"3_{A_ID}"]
-            assert app.discovery.commands.rooms() == {A_ID}
+            assert app.discovery.commands.rooms() == {A_ID, B_ID} and app.discovery.commands.hidden() == {B_ID}
             ha.send(topic, json.dumps({"command": "clean_segment", "segments": [B_ID]}).encode())  # hidden
             await c.nothing(0.3)
-            ha.send(topic, json.dumps({"command": "clean_segment", "segments": [A_ID]}).encode())
-            cmd = await ctrl(c)
-            assert json.loads(cmd["params"]["in"][1]["value"])["selects"][0][0] == A_ID
+            ha.send(topic, json.dumps({"command": "clean_segment", "segments": [B_ID, A_ID]}).encode())
+            cmd = await ctrl(c)  # the hidden one is left out, the other cleaned
+            assert [s[0] for s in json.loads(cmd["params"]["in"][1]["value"])["selects"]] == [A_ID]
     run(go())
 
 

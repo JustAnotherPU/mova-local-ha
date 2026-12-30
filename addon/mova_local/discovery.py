@@ -130,6 +130,7 @@ class Discovery:
         self.ctx = ctx if ctx is not None else Context(robot)
         self.commands = self.ctx.commands  # the one rate limiter, shared with provider routes
         self.commands.rooms, self.commands.saved_map_id = self._room_ids, self._select_map_id
+        self.commands.hidden = self._hidden_ids
         self.commands.segments = self._segment_rooms
         self._entities = {}  # provider suffix -> component, as of the last provider_configs()
         for p in self.ctx.providers:
@@ -177,7 +178,11 @@ class Discovery:
 
     def _room_ids(self):
         saved = self._map[1]
-        return None if saved is None else {int(k) for k, r in saved.rooms.items() if not r.get("hidden")}
+        return None if saved is None else {int(k) for k in saved.rooms}
+
+    def _hidden_ids(self):
+        saved = self._map[1]
+        return set() if saved is None else {int(k) for k, r in saved.rooms.items() if r.get("hidden")}
 
     def _segment_rooms(self):
         """§2.3: HA segment id -> room id of the saved map, or None."""
