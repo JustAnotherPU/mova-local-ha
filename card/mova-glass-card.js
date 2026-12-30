@@ -1329,7 +1329,7 @@ class MovaGlassCard extends HTMLElement {
     // every floor the card has a plan of, the plan: one first, then those _loadFloors() adds; _M is the floor on screen, _robM() the one the robot is on
     const own = buildModel(config), more = (Array.isArray(config.floors) ? config.floors : []).filter((f) => f && f.plan).map((f) => ({ M: buildModel(f), name: f.name, cfg: f }));
     this._F = own ? [{ M: own, name: config.floor_name, cfg: config }, ...more].filter((f) => f.M).map((f) => ({ M: f.M, name: f.name || `Map ${f.M.map_id}`, gen: !f.name, cfg: f.cfg })) : []; // gen: the robot's own name for it is better
-    this._Fc = this._F; this._flKey = null; this._saved = null; this._M = own; this._zKey = null; this._fl = null;
+    this._Fc = this._F; this._flKey = null; this._flT = 0; clearTimeout(this._flW); this._flW = null; this._saved = null; this._M = own; this._zKey = null; this._fl = null;
     this._planKey = null; this._sel = []; this._zone = null;
     if (this._root) this._full();
   }
@@ -1774,7 +1774,9 @@ class MovaGlassCard extends HTMLElement {
   // The robot's saved maps from the add-on (rest_command.mova_map): the floors the config has no plan of. Again when a map changes.
   async _loadFloors() {
     const r0 = this.attr("map", "rooms"), key = [this.attr("map", "map_id"), this.attr("map", "updated_at"), r0 && typeof r0 === "object" ? Object.values(r0).map((r) => r && r.name).join() : ""].join("|");
-    if (this._mapNo || this._flBusy || this._flKey === key || !this._tracks || Date.now() - (this._flT || 0) < 15000 * 2 ** Math.min(this._flFail || 0, 6)) return;
+    if (this._mapNo || this._flBusy || this._flKey === key || !this._tracks || this._flW) return;
+    const wait = (this._flT || 0) + (this._flFail ? 5000 * 2 ** Math.min(this._flFail, 8) : 15000) - Date.now();
+    if (wait > 0) { this._flW = setTimeout(() => { this._flW = null; if (this.isConnected) this._update(true); }, wait); return; } // nothing else may change meanwhile
     this._flBusy = true; this._flT = Date.now();
     const cfg = this._cfg, r = await this._rest("mova_map", {}), maps = r.ok && Array.isArray(r.body.maps) ? r.body.maps : null, out = [];
     for (const m of maps || []) {
@@ -1789,9 +1791,9 @@ class MovaGlassCard extends HTMLElement {
       const M = plan && buildModel({ ...own, plan }); if (M) out.push({ M, name: had ? had.name : own.name || own.floor_name || m.name || `Map ${m.map_id}`, auto: true });
     }
     this._flBusy = false;
-    if (cfg !== this._cfg) return;
+    if (cfg !== this._cfg) { this._flT = 0; this._update(true); return; }
     if (r.missing) { this._mapNo = true; this._update(true); return; }
-    if (!maps) { this._flFail = (this._flFail || 0) + 1; return; }
+    if (!maps) { this._flFail = (this._flFail || 0) + 1; this._update(true); return; }
     this._flFail = 0; this._flKey = key;
     const at = (id) => maps.findIndex((m) => String(m.map_id) === String(id));
     this._saved = maps.map((m) => String(m.map_id));
