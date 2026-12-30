@@ -250,6 +250,42 @@ def rooms(frame, layout):
     return out, room, (left, top)
 
 
+def drop_hidden(room, image, width, height, hidden):
+    """(room, image) without the hidden rooms, as the app shows a map: their cells become outside, and so do the walls
+    left with no room or floor beside them (up to 3 cells thick). A wall that also borders a drawn cell stays."""
+    room, image = bytearray(room), bytearray(image)
+    edge = [i for i, rid in enumerate(room) if rid in hidden]
+    for i in edge:
+        room[i] = image[i] = OUTSIDE
+
+    def around(i):
+        x, y = i % width, i // width
+        for ny in range(max(y - 1, 0), min(y + 2, height)):
+            for nx in range(max(x - 1, 0), min(x + 2, width)):
+                yield ny * width + nx
+    for _ in range(3):
+        edge = {n for i in edge for n in around(i)
+                if image[n] == WALL and all(image[m] in (OUTSIDE, WALL) for m in around(n))}
+        for n in edge:
+            room[n] = image[n] = OUTSIDE
+    return bytes(room), bytes(image)
+
+
+def crop(room, image, width, height, margin=1):
+    """(room, image, (x0, y0, width, height)) cut to the drawn cells of `image` plus `margin`; unchanged when nothing
+    is drawn."""
+    drawn = [i for i, v in enumerate(image) if v]
+    if not drawn:
+        return room, image, (0, 0, width, height)
+    cols = {i % width for i in drawn}
+    x0, x1 = max(min(cols) - margin, 0), min(max(cols) + margin + 1, width)
+    y0, y1 = max(drawn[0] // width - margin, 0), min(drawn[-1] // width + margin + 1, height)
+
+    def cut(grid):
+        return b"".join(grid[y * width + x0:y * width + x1] for y in range(y0, y1))
+    return cut(room), cut(image), (x0, y0, x1 - x0, y1 - y0)
+
+
 # ---------- image ----------
 
 def scale_for(width, height):
@@ -317,22 +353,30 @@ class SavedMap:
     scale: int
     calibration: list
     updated_at: object  # ISO text given by the caller; only an image change sets it
+    image: bytes = b""  # the cells `png` shows, walls as WALL (build_clean's second layer)
 
 
-def build(frame, layout=None, updated_at=None):
-    """SavedMap from a decoded saved-map frame, or None when it has no cells. `layout` defaults to `layout_for`."""
+def build(frame, layout=None, updated_at=None, hide=False):
+    """SavedMap from a decoded saved-map frame, or None when it has no cells. `layout` defaults to `layout_for`.
+    `hide`: leave the hidden rooms out of the grid and picture and crop both to what remains. They stay in `rooms`."""
     if frame.width * frame.height == 0 or frame.grid_size <= 0:
         return None
     tail = tail_json(frame)
     layout = layout or layout_for(tail, frame)
     attr, room, (left, top) = rooms(frame, layout)
     _, image = decode_cells(frame.pixels, layout)
-    s = scale_for(frame.width, frame.height)
+    g, width, height = frame.grid_size, frame.width, frame.height
+    hidden = {r["room_id"] for r in attr.values() if r.get("hidden")} if hide else set()
+    if hidden:  # a map without hidden room cells keeps its size
+        room, image = drop_hidden(room, image, width, height, hidden)
+        room, image, (x0, y0, width, height) = crop(room, image, width, height)
+        left, top = left + x0 * g, top + y0 * g
+    s = scale_for(width, height)
     colour = {int(k): r["color_index"] for k, r in attr.items()}
     charger = _pose(frame.charger_x, frame.charger_y, frame.charger_angle, tail.get("nc"))
-    return SavedMap(frame.map_id, layout, left, top, frame.grid_size, frame.width, frame.height, room, attr,
-                    charger, render(image, frame.width, frame.height, colour, s), s,
-                    calibration(left, top, frame.grid_size, frame.height, s), updated_at)
+    return SavedMap(frame.map_id, layout, left, top, g, width, height, room, attr,
+                    charger, render(image, width, height, colour, s), s,
+                    calibration(left, top, g, height, s), updated_at, image)
 
 
 def build_clean(saved, image, updated_at=None, stop=None):
@@ -396,7 +440,7 @@ def segments(live, task_open):
 
 
 def current_room(saved, pos):
-    """Room id under the pose; else the smallest room box containing it; else None (§6.5)."""
+    """Room id under the pose; else the smallest box of a room not hidden containing it; else None (§6.5)."""
     if not pos:
         return None
     x, y = pos["x"], pos["y"]
@@ -406,7 +450,7 @@ def current_room(saved, pos):
         if 1 <= rid <= 63:
             return rid
     inside = [((r["x1"] - r["x0"]) * (r["y1"] - r["y0"]), r["room_id"]) for r in saved.rooms.values()
-              if r["x0"] <= x < r["x1"] and r["y0"] <= y < r["y1"]]
+              if not r.get("hidden") and r["x0"] <= x < r["x1"] and r["y0"] <= y < r["y1"]]
     return min(inside)[1] if inside else None
 
 
@@ -427,8 +471,8 @@ def ha_segments(saved):
     """§2.3 HA segments: {"<map id>_<room id>": room}. The map id keeps a room mapped on one saved map from standing
     in for the same room id on another. The integration uses "<map index>_<segment id>" instead
     [Tasshack: vacuum.py `_get_segments`]: its index is the map's place in the sorted map list, so deleting an
-    earlier map shifts it [Tasshack: dreame/map.py `_refresh_map_list`]."""
-    return {f"{saved.map_id}_{r['room_id']}": r for r in saved.rooms.values()}
+    earlier map shifts it [Tasshack: dreame/map.py `_refresh_map_list`]. Hidden rooms are left out."""
+    return {f"{saved.map_id}_{r['room_id']}": r for r in saved.rooms.values() if not r.get("hidden")}
 
 
 def current_room_sensor(saved, live, on_dock):

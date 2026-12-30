@@ -130,6 +130,54 @@ def test_room_boxes_every_layout(layout):
     assert all(type(v) is int for r in m.rooms.values() for k, v in r.items() if k not in ("name", "custom_name"))
 
 
+@pytest.mark.parametrize("layout", ["A", "B", "C"])
+def test_hidden_room_leaves_the_picture_when_asked(layout):
+    frame = make_frame(layout, tail={"seg_inf": seg_inf_default(), "delsr": [A_ID]})
+    full, plain = mapimg.build(frame, layout), mapimg.build(make_frame(layout), layout)
+    assert (full.png, full.room) == (plain.png, plain.room)  # the map page and gallery keep drawing it
+    m = mapimg.build(frame, layout, hide=True)
+    assert m.rooms == full.rooms and m.rooms[str(A_ID)]["hidden"] is True  # still listed, boxes unchanged
+    # left: the wall beside B (cell column 4, rows 0..3) and B (columns 5..7, rows 1..2), plus one cell around them
+    assert (m.width, m.height, m.left, m.top) == (6, 5, LEFT + 3 * GRID, TOP)
+    assert len(m.room) == len(m.image) == m.width * m.height and A_ID not in m.room
+    s = m.scale
+    w, h, _, _, rows = read_png(m.png)
+    assert (w, h) == (m.width * s, m.height * s)
+    drawn = {(x, y) for y in range(m.height) for x in range(m.width) if rows[(m.height - 1 - y) * s][x * s]}
+    assert drawn == {(1, y) for y in range(4)} | {(x, y) for x in (2, 3, 4) for y in (1, 2)}
+    a, b = m.rooms[str(A_ID)], m.rooms[str(B_ID)]
+    zero, x_axis, y_axis = (p["map"] for p in m.calibration)  # robot (0, 0), (1000, 0), (0, 1000)
+    px = int(zero["x"] + b["x"] * (x_axis["x"] - zero["x"]) / 1000)
+    py = int(zero["y"] + b["y"] * (y_axis["y"] - zero["y"]) / 1000)
+    assert rows[py][px] == 3 + b["color_index"]
+    assert mapimg.current_room(m, {"x": a["x"], "y": a["y"]}) is None
+    assert mapimg.current_room(m, {"x": b["x"], "y": b["y"]}) == B_ID
+    assert list(mapimg.ha_segments(m)) == [f"3_{B_ID}"]
+
+
+def test_hidden_room_without_cells_keeps_the_map_size():
+    frame = make_frame(tail={"seg_inf": seg_inf_default(), "delsr": [12]})
+    m = mapimg.build(frame, "A", hide=True)
+    assert (m.width, m.height, m.left, m.top) == (W, H, LEFT, TOP) and m.png == mapimg.build(make_frame(), "A").png
+
+
+def test_drop_hidden_removes_stranded_walls_but_keeps_shared_ones():
+    o, w = mapimg.OUTSIDE, mapimg.WALL
+    grid = bytes([4, w, 9, 9, w] * 3)  # room 4 | shared wall | room 9 | outer wall of 9
+    assert mapimg.drop_hidden(grid, grid, 5, 3, {9}) == (bytes([4, w, o, o, o] * 3),) * 2
+    assert mapimg.drop_hidden(grid, grid, 5, 3, set()) == (grid, grid)
+
+
+def test_crop_cuts_to_drawn_cells_and_reports_the_offset():
+    o = mapimg.OUTSIDE
+    image = bytes([o, o, o, o,
+                   o, 4, 4, o,
+                   o, o, o, o])
+    assert mapimg.crop(image, image, 4, 3, margin=0) == (bytes([4, 4]), bytes([4, 4]), (1, 1, 2, 1))
+    assert mapimg.crop(image, image, 4, 3)[2] == (0, 0, 4, 3)
+    assert mapimg.crop(bytes(4), bytes(4), 2, 2)[2] == (0, 0, 2, 2)
+
+
 def test_layout_from_tail():
     assert mapimg.layout_for({}) == "A"
     assert mapimg.layout_for({"fsm": 1}) == "B"
