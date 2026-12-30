@@ -274,21 +274,23 @@ class MapPage:
         if not track:
             obs = (ctx.map.get("obstacles") if isinstance(ctx.map, dict) else None) or []
             detail = await asyncio.to_thread(cleanlog.found, obs, has)
-            return {"found": detail, "missed": [], "dirt": None, "rooms": []}, obs, None
+            return {"found": detail, "missed": [], "dirt": None, "rooms": [], "map_id": None}, obs, None
         start = int(track) if re.fullmatch(r"[0-9]{1,12}", track) else None
         item = next((item for s, item, _stored in g.history() if s == start), None)
         frame, reason = g._history_frame(item) if item else (None, "no such clean")
         if frame is None:
             return None, reason, start
         detail, obs = await asyncio.to_thread(cleanlog.of_frame, frame, has)
-        return detail, obs, start
+        return {**detail, "map_id": mapdata.saved_map_id(frame)}, obs, start
 
     async def _clean(self, ctx, req, body):
         detail, obs, start = await self._clean_data(ctx, req)
         if detail is None:
             return 404, {"available": False, "reason": obs}, {}
         suction = self._forward.past_suction(start) if start is not None and self._forward is not None else None
-        return 200, {"start": start, **detail, "suction": suction}, {}
+        maps = (self._selected()[0] or {}).get("maps", ())
+        return 200, {"start": start, **detail, "suction": suction,
+                     "saved_maps": [m["map_id"] for m in maps if m["map_id"] is not None]}, {}
 
     async def _clean_photo(self, ctx, req, body):
         """?id=<found id>: the photo, 202 while the robot uploads it (call again), else 404 with the reason."""

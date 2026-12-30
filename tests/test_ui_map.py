@@ -658,7 +658,7 @@ def test_what_a_past_clean_found(tmp_path):
                 "0.1", "0.1", "2", "0", "0", "0", "1", "0", "0"]
     decmap = frames.encode(dataclasses.replace(gframe(map_id=1, tail={"origin": [-100, -50]}), width=4, height=2,
                                                pixels=bytes([0, 1, 1, 2, 0, 0, 6, 0])))
-    tail = {"tr": "S0,0L100,0", "decmap": decmap, "ai_obstacle": [row(10, 158, "a"), row(30, 142, "b")],
+    tail = {"tr": "S0,0L100,0", "curid": 6, "decmap": decmap, "ai_obstacle": [row(10, 158, "a"), row(30, 142, "b")],
             "area_clean_detail": [[3, 6, 300, -60, 1], [1, 11, 0, 0, 0], [2, 3, 0, 0, 0], "bad"]}
     (tmp_path / "uploads" / "data/record/ai_image").mkdir(parents=True)
     (tmp_path / "uploads" / "hist").write_text(frames.encode(gframe(map_id=1, tail=tail)))
@@ -666,6 +666,7 @@ def test_what_a_past_clean_found(tmp_path):
     store.append_event(4, 1, [{"piid": 8, "value": 1700000000}, {"piid": 9, "value": "hist"}], t=1700000060)
     status, body, _ = get_clean(p, query="track=1700000000")
     assert status == 200 and body["start"] == 1700000000 and body["suction"] is None
+    assert body["map_id"] == 6 and body["saved_maps"] == []
     assert [(o["n"], o["name"], o["confidence"], o["photo"]) for o in body["found"]] == \
         [(0, "pet", 90, True), (1, "obstacle", 90, False)]
     assert "ai_image" not in json.dumps(body)  # no robot file names

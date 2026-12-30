@@ -445,6 +445,7 @@ Web port, peer class `ha`. Read from files the add-on already holds, without cal
 | `dirt` | the dirt map (`decmap`, a frame of its own) as `{"x", "y", "grid" (mm), "runs": [[row, first, past last, value], ...]}`, or null when the clean has none. Value 1 cleaned, 2 dirty: the low two bits, as the app reads them [vendor app plugin 1758, `DirtyMapView`; observed, r9419h fw 4.3.9] |
 | `rooms` | per room the settings of that clean: `{"id", "name", "suction", "water", "times", "order"}` |
 | `suction` | `[[level, points], ...]`, the path split where the suction level (4.4) changed, or null for a clean this add-on did not see. The history map does not carry it, so the add-on records it while the robot cleans (`clean_suction/<start>.json`, the newest 200) |
+| `map_id`, `saved_maps` | the saved map of that clean, by the id it had then (null when unknown, and for the live map), and the ids of the saved maps now, as in §6.7. The card shows nothing of a clean made on another map the robot has |
 
 `GET /api/map/clean/photo?track=<start>&id=<id>` answers `{"jpg_b64"}` for one object: JSON, since Home Assistant's `rest_command` hands a card text and not bytes. A photo that is not on disk yet is asked of the robot, also while it cleans; the answer is then 202 with `reason` `asked`, and the caller asks again until the photo is there [observed, r9419h fw 4.3.9: 12 to 32 s]. The robot gives each photo once (RULES R3). 404 reasons: `gone` (asked for before and never came), `not now` (the request did not reach the robot), `off` (`obstacle_photos` is off), `no photo`.
 

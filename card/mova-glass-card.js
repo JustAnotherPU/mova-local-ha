@@ -2221,6 +2221,9 @@ class MovaGlassCard extends HTMLElement {
     if (!r.ok || !Array.isArray(b.found)) { this._cdFail = (this._cdFail || 0) + 1; return; }
     const cur = this._fi != null ? this._finds()[this._fi] : null;
     this._cdFail = 0; this._cdKey = key;
+    // made on another map the robot has now (another floor): nothing of it has a place on this plan. An id it no longer has says nothing
+    const ids = [b.map_id != null ? b.map_id : this.attr("map", "map_id"), this._M && this._M.map_id].map(String), now = (b.saved_maps || []).map(String);
+    if (ids[0] !== ids[1] && ids.every((id) => now.includes(id))) Object.assign(b, { found: [], missed: [], dirt: null, rooms: [], suction: null });
     this._cd = { trk, found: b.found, missed: Array.isArray(b.missed) ? b.missed : [], dirt: b.dirt, rooms: Array.isArray(b.rooms) ? b.rooms : [], suction: b.suction };
     if (cur) { const i = this._finds().findIndex((f) => (cur.id ? f.id === cur.id : f.x === cur.x && f.y === cur.y && f.type === cur.type)); if (i < 0) this._find(null); else this._fi = i; } // the open sheet stays, its photo may be on the way
     this._update(true);
