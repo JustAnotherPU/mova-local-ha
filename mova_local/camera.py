@@ -63,14 +63,15 @@ XP2P_WAIT = 20.0  # X50: its video SDK reaches the hub only after monitor start
 CALL_ERRORS = (RobotOffline, RobotError, TimeoutError, Denied)
 # VIDEO §5.7
 KEEPALIVE = 20.0
+KEEPALIVE_TIMEOUT = 10.0  # not CALL_TIMEOUT: after one lost reply the next must still come before the robot's 61 s
 RT_CONNECT_TIMEOUT = 5.0
 RT_READ_TIMEOUT = 20.0
 # live 12/12 (V50, fw 4.3.9): after a monitor start the robot's video service takes ~1 s (camera used a minute ago) to
 # ~15 s (cold) before it answers. A pull asked before that is never answered on its connection; a fresh pull after
-# it streams at once. The hub ends an unanswered pull after xnet ANSWER_WAIT (3.5 s), so pulls are repeated, on the
+# it streams at once. The hub ends an unanswered pull after xnet ANSWER_WAIT (1 s, up to 3.5 s on a slow link), so pulls are repeated, on the
 # same monitor, until one streams. No new pull RT_TOTAL after the first request (the Dreame wait for the hub, XP2P_WAIT,
 # included): Home Assistant gives a stream source 30 s, and the hub read of a pull started then ends RT_LAST_READ
-# later, which can be before the puller's own ANSWER_WAIT. A tester's L40s first opens after an add-on restart streamed
+# later, which on a slow link can be before the puller gives up. A tester's L40s first opens after an add-on restart streamed
 # from pulls started 23.7 and 23.9 s after the request. RT_ATTEMPTS bounds pulls that fail at once.
 RT_ATTEMPTS = 30
 RT_TOTAL = 27.0
@@ -262,10 +263,10 @@ class Camera:
 
     # robot commands
 
-    async def _act(self, aiid, piid, value):
+    async def _act(self, aiid, piid, value, timeout=None):
         payload = json.dumps(value, separators=(",", ":"))
         return await self.robot.call("action", {"siid": SIID, "aiid": aiid, "in": [{"piid": piid, "value": payload}]},
-                                     CALL_TIMEOUT)
+                                     timeout or CALL_TIMEOUT)
 
     # PIN latch (PLAN3 B1): 5 wrong verifies lock the camera (camera.md), so the first wrong answer stops them all
     _latched = None  # in-memory copy: the latch holds even when its file cannot be written
@@ -822,7 +823,7 @@ class Camera:
         while True:
             await asyncio.sleep(KEEPALIVE)
             try:
-                result = await self._act(1, 6, {"operType": "keep_alive", "session": session})
+                result = await self._act(1, 6, {"operType": "keep_alive", "session": session}, KEEPALIVE_TIMEOUT)
             except CALL_ERRORS as e:
                 log.warning("keep-alive failed: %s", type(e).__name__)
                 self._lost = True

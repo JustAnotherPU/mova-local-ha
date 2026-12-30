@@ -9,6 +9,7 @@ import signal
 import struct
 import sys
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -351,6 +352,36 @@ def test_pull_stops_soon_when_the_robot_never_answers(lan_loopback, monkeypatch,
     assert took < 3, took  # not STALL (15 s)
     assert "reason=no answer" in errs and "status=none" in errs
     assert d.closed.done()  # the robot is told the connection is over
+
+
+@pytest.mark.parametrize("rtt, wait", [(None, 3.5), (0.0005, 1.0), (0.09, 1.0), (0.25, 1.0), (0.5, 1.5), (1.0, 2.5),
+                                       (2.6, 3.5)])
+def test_the_wait_for_an_answer_follows_the_round_trip(rtt, wait):
+    """A normal link keeps 1 s, so the camera opens as soon as before; only a slow link gets longer."""
+    assert cli.answer_wait(SimpleNamespace(tx=SimpleNamespace(rtt=rtt))) == wait
+
+
+@pytest.mark.parametrize("rtt, status", [(None, "none"), (1.0, "200")])
+def test_pull_waits_longer_for_the_answer_on_a_slow_link_only(lan_loopback, monkeypatch, capsys, rtt, status):
+    """The robot answers 0.8 s after the request; ANSWER_WAIT is 0.3 s here."""
+    monkeypatch.setattr(cli, "ANSWER_WAIT", 0.3)
+    real, late = Device._deliver, []
+    if rtt is not None:
+        monkeypatch.setattr(cli, "answer_wait", lambda s: 2.0)
+
+    def deliver(self, data):
+        asyncio.get_running_loop().call_later(0.8, real, self, data)
+        late.append(data)
+    monkeypatch.setattr(Device, "_deliver", deliver)
+    flv = b"FLV\x01\x05\0\0\0\x09\0\0\0\0" + bytes(5000)
+
+    async def run(d, agent):
+        out = io.BytesIO()
+        await cli.pull(d.info, agent, PK, DN, out=out)
+        return out.getvalue()
+    got = asyncio.run(with_device(run, flv=flv))
+    errs = capsys.readouterr().err
+    assert late and f"status={status}" in errs and got == (b"" if rtt is None else flv), errs
 
 
 def test_pull_exits_not_ready_when_no_session_opens(monkeypatch):

@@ -423,6 +423,27 @@ def test_a_clip_closed_on_the_retry_lets_the_loop_go_on(tmp_path, fast):
     run(go())
 
 
+def test_a_lost_keep_alive_leaves_time_for_the_next(tmp_path, monkeypatch):
+    """The robot ends the session 61 s after the last keep-alive it got: two waits and one lost reply must fit in it."""
+    from mova_local.store import Store
+    assert 2 * camera.KEEPALIVE + camera.KEEPALIVE_TIMEOUT < 61 and camera.KEEPALIVE_TIMEOUT < camera.CALL_TIMEOUT
+    monkeypatch.setattr(camera, "KEEPALIVE", 0.01)
+    waits = []
+
+    class Robot:
+        async def call(self, method, params, timeout=None):
+            waits.append(timeout)
+            raise TimeoutError
+
+    async def go():
+        cam = camera.Camera(Robot(), Store(tmp_path), PIN)
+        task = asyncio.create_task(cam._keep_alive("s"))
+        await until(lambda: len(waits) >= 2)
+        task.cancel()
+        assert set(waits) == {camera.KEEPALIVE_TIMEOUT} and cam._lost
+    run(go())
+
+
 def test_monitor_start_timeout_still_sends_end(tmp_path):
     async def answer(key, value, start):
         if key == (camera.SIID, 4, 1102):
