@@ -11,6 +11,8 @@ import zlib
 from dataclasses import dataclass, replace
 
 LAYOUTS = ("A", "B", "C")
+NEW = "N"  # layout A before the robot has divided its map into rooms (tail `ris` 0 or 1): 1 and 3 floor, 2 wall [Tasshack:
+# map.py `_get_pixel_type`; observed, r9419h fw 4.3.9: a history map with `ris` 1]
 OUTSIDE, FLOOR, WALL = 0, 254, 255
 NO_POSE = 32767
 SCALE_MAX_PIXELS = 4_000_000
@@ -28,6 +30,9 @@ PALETTE = [(0, 0, 0), (128, 128, 128), (212, 212, 212),
 
 def _cell(p, layout):
     """One pixel byte -> (room grid value with borders as their room, image value with borders as wall)."""
+    if layout == NEW:
+        v = 0 if p & 0x80 else {1: FLOOR, 2: WALL, 3: FLOOR}.get(p & 0x3F, OUTSIDE)
+        return (WALL, WALL) if p & 0x80 else (v, v)
     if layout == "A":
         rid = p & 0x3F
         if p & 0x80:
@@ -54,12 +59,12 @@ def _cell(p, layout):
     return (rid, WALL) if wall else (rid, rid)
 
 
-_TABLES = {lay: tuple(bytes(_cell(p, lay)[i] for p in range(256)) for i in (0, 1)) for lay in LAYOUTS}
+_TABLES = {lay: tuple(bytes(_cell(p, lay)[i] for p in range(256)) for i in (0, 1)) for lay in LAYOUTS + (NEW,)}
 
 
 def _carpet(p, layout):
     """1 when pixel byte p is a floor cell with the carpet bit (§6.3: A bit 6, B `p & 3` = 3, C bit 7)."""
-    if layout == "A":
+    if layout in ("A", NEW):
         return int(bool(p & 0x40) and not p & 0x80 and p & 0x3F != 0)
     if layout == "B":
         return int(p & 3 == 3 and 1 <= p >> 2 <= 62 and p >> 2 != 61)
@@ -67,7 +72,7 @@ def _carpet(p, layout):
     return int(bool(p & 0x80) and rid != 0 and wall == 0)
 
 
-_CARPET = {lay: bytes(_carpet(p, lay) for p in range(256)) for lay in LAYOUTS}
+_CARPET = {lay: bytes(_carpet(p, lay) for p in range(256)) for lay in LAYOUTS + (NEW,)}
 
 
 def carpet_cells(frame, layout):

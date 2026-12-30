@@ -329,7 +329,7 @@ svg.g{width:20px;height:20px;flex:none;fill:currentColor}
 .volpop input{flex:1;min-width:0;height:44px;accent-color:var(--accent);background:transparent}
 .banner{position:absolute;left:50%;top:0;transform:translateX(-50%);height:30px;padding:0 14px;font-size:12.5px;font-weight:650;display:none;align-items:center;gap:6px;z-index:4;color:#fff}
 .banner.on{display:flex}
-.floors{position:absolute;left:0;top:0;height:44px;padding:3px;border-radius:22px;display:none;gap:2px;z-index:4}.floors.on{display:flex}
+.floors{position:absolute;left:0;top:0;max-width:100%;overflow-x:auto;scrollbar-width:none;height:44px;padding:3px;border-radius:22px;display:none;gap:2px;z-index:4}.floors.on{display:flex}
 .floors button{border:0;background:transparent;color:var(--label);font:inherit;font-size:13.5px;font-weight:600;min-width:44px;height:38px;padding:0 13px;border-radius:19px;cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:6px}
 .floors button[aria-pressed=true]{background:rgba(127,127,135,.32)}.floors i{width:7px;height:7px;border-radius:50%;background:#0A84FF}
 .planwrap:has(.callout.on) .floors,.zoning .floors{visibility:hidden}
@@ -790,8 +790,19 @@ function buildModel(cfg) {
   const quads = (l) => (Array.isArray(l) ? l : []).filter((q) => Array.isArray(q) && q.length >= 4 && q.slice(0, 4).every((v) => Number.isFinite(+v))).map((q) => q.slice(0, 4).map(Number));
   const cells = (b) => (b && Array.isArray(b.runs) && [b.grid, b.left, b.top].every((v) => Number.isFinite(+v))
     ? { g: +b.grid, l: +b.left, t: +b.top, runs: b.runs.filter((r) => Array.isArray(r) && r.slice(0, 3).length === 3 && r.slice(0, 3).every((v) => Number.isFinite(+v))).map((r) => r.slice(0, 3).map(Number)) } : null);
-  return { map_id: p.map_id, rooms, doors: p.doors || [], furniture, charger: p.charger || null, minX, maxX, minY, maxY, HW: maxX - minX, HH: maxY - minY,
+  return { uid: (buildModel.n = (buildModel.n || 0) + 1), map_id: p.map_id, rooms, doors: p.doors || [], furniture, charger: p.charger || null, minX, maxX, minY, maxY, HW: maxX - minX, HH: maxY - minY,
     noGo: quads(p.no_go), noMop: quads(p.no_mop), vwalls: quads(p.virtual_walls), blocked: cells(p.blocked), carpet: cells(p.carpet), rugs: quads(p.rugs) };
+}
+
+// The plan of a map the card fetched itself (GET /api/map): what card/export_plan.py makes of it. null without walls or outline.
+function planOf(b) {
+  const fp = b && b.map && (b.outline || b.floor_plan); if (!fp || !Array.isArray(fp.rooms)) return null;
+  const type = (raw) => (Array.isArray(raw) ? raw[0] : raw && raw.type) || 0;
+  const polys = new Map(fp.rooms.map((r) => [r.id, r.walls.filter((w) => w.x0 !== w.x1 || w.y0 !== w.y1).map((w) => [w.x0, w.y0, type(w.raw)])]));
+  const rooms = (b.rooms || []).filter((r) => !r.hidden && polys.has(r.id)).map((r) => ({ id: r.id, name: r.name, type: r.type, material: r.material, direction: r.direction, poly: polys.get(r.id), label: [r.x, r.y] }));
+  if (polys.has(0)) rooms.unshift({ id: 0, name: rooms.length ? "New floor" : "No rooms yet", poly: polys.get(0) }); // floor that is in no room yet
+  return { map_id: b.map_id, rooms, doors: (fp.doors || []).map((d) => [d.x0, d.y0, d.x1, d.y1]), furniture: (b.furniture || []).filter((f) => !f.hidden), charger: b.charger,
+    no_go: b.no_go, no_mop: b.no_mop, virtual_walls: b.walls, rugs: [...(b.carpets || []).map((c) => c.box).filter(Boolean), ...(b.carpets_found || [])], blocked: b.blocked, carpet: b.carpet };
 }
 
 // ---------- plan drawing (the mockup's lit model), parametrized by the model ----------
@@ -1315,10 +1326,10 @@ class MovaGlassCard extends HTMLElement {
     Object.keys(TANKS).forEach((k) => { if (k !== "mop_pad") this._e[k] = id("sensor", k); });
     WASH.forEach(([k, d]) => { this._e[k] = id(d, k); });
     CARE.forEach(([k]) => { this._e[k] = id("sensor", `${k}_left`); this._e[k + "_h"] = id("sensor", `${k}_time_left`); });
-    // every floor the card has a plan of, the plan: one first; _M is the floor on screen, _robM() the one the robot is on
-    const own = buildModel(config), more = (Array.isArray(config.floors) ? config.floors : []).filter((f) => f && f.plan).map((f) => ({ M: buildModel(f), name: f.name }));
-    this._F = own ? [{ M: own, name: config.floor_name }, ...more].filter((f) => f.M).map((f) => ({ M: f.M, name: f.name || `Map ${f.M.map_id}` })) : [];
-    this._M = own; this._zKey = null; this._fl = null;
+    // every floor the card has a plan of, the plan: one first, then those _loadFloors() adds; _M is the floor on screen, _robM() the one the robot is on
+    const own = buildModel(config), more = (Array.isArray(config.floors) ? config.floors : []).filter((f) => f && f.plan).map((f) => ({ M: buildModel(f), name: f.name, cfg: f }));
+    this._F = own ? [{ M: own, name: config.floor_name, cfg: config }, ...more].filter((f) => f.M).map((f) => ({ M: f.M, name: f.name || `Map ${f.M.map_id}`, gen: !f.name, cfg: f.cfg })) : []; // gen: the robot's own name for it is better
+    this._Fc = this._F; this._flKey = null; this._saved = null; this._M = own; this._zKey = null; this._fl = null;
     this._planKey = null; this._sel = []; this._zone = null;
     if (this._root) this._full();
   }
@@ -1728,7 +1739,7 @@ class MovaGlassCard extends HTMLElement {
       if (this._zoning) { if (moved < 8) this._zone = null; this._update(true); return; }
       if (moved > 10) return;
       if (this._away) return; // room ids repeat between floors: a tap here would clean another room
-      const [x, y] = this._PW(...d.b), room = this._M.rooms.find((r) => inPoly(x, y, r.poly));
+      const [x, y] = this._PW(...d.b), room = this._M.rooms.find((r) => r.id > 0 && inPoly(x, y, r.poly)); // 0: floor that is in no room yet
       if (!room) { this._sel = []; } else { const i = this._sel.indexOf(room.id); i >= 0 ? this._sel.splice(i, 1) : this._sel.push(room.id); }
       this._update(true);
     });
@@ -1749,23 +1760,44 @@ class MovaGlassCard extends HTMLElement {
     if (Date.now() - (this._afterT || 0) < 600000) done = null; // the robot lists rooms as done after the sweep pass, before the mop pass (and before some are swept); between the passes the mode reads "Sweeping" for a while
     return { mapId: this.attr("map", "map_id"), rooms, pos: pos && Number.isFinite(+pos.x) ? pos : null, done: Array.isArray(done) ? done.map(Number) : [] };
   }
-  // The floor on screen: the one picked, else the picked clean's, else the robot's.
+  // The floor on screen: the one picked, else the picked clean's (its own map when that is no floor now), else the robot's.
   _pickFloor(cleaning) {
     if (cleaning) this._fl = null;
-    const rec = this._ht && this._ht.rec, trk = this._hsel && this._tmap ? this._tmap.get(+this._hsel) : null;
-    const f = this._floorOf(this._fl) || this._floorOf(rec ? rec.map_id : trk) || this._floorOf(this.attr("map", "map_id")) || (this._F || [])[0];
+    const H = this._ht, rec = H && H.rec, trk = this._hsel && this._tmap ? this._tmap.get(+this._hsel) : null, own = rec && this._fl == null ? H.M : null;
+    const f = own ? { M: own } : this._floorOf(this._fl) || this._floorOf(rec ? rec.map_id : trk) || this._floorOf(this.attr("map", "map_id")) || (this._F || [])[0];
     if (f && f.M !== this._M) { this._M = f.M; this._sel = []; this._zone = null; if (this._zoning) { this._zoning = false; this.$(".screen").classList.remove("zoning"); this.$('[data-act="zone"]').setAttribute("aria-pressed", false); } }
-    // what is loaded belongs to another floor: a clean on a saved map without a plan here, or the latest clean when that was elsewhere
-    const M = this._M, last = this._tracks && this._tmap ? this._tmap.get(this._tracks[0]) : null;
-    this._off = !M ? false : rec ? this._otherSaved(rec) || (String(rec.map_id) !== String(M.map_id) && !this._fits()) : !this._hsel && !cleaning && !!this._floorOf(last) && String(last) !== String(M.map_id);
+    this._own = !!own;
+    // what is loaded belongs to a map the card does not have: a past clean's, or the latest clean when that was on another floor
+    const M = this._M, last = this._tracks && this._tmap ? this._tmap.get(this._tracks[0]) : null, not = (id) => String(id) !== String(M.map_id);
+    this._off = !M || own ? false : rec ? not(rec.map_id) && (!this._mapNo || (rec.saved_maps || []).some((id) => String(id) === String(rec.map_id))) : !this._hsel && !cleaning && last != null && not(last);
   }
-  // Ids change when the robot updates a map, so one it no longer has says nothing
-  _otherSaved(b) { const ids = [b.map_id, this._M.map_id].map(String), now = (b.saved_maps || []).map(String); return ids[0] !== ids[1] && ids.every((id) => now.includes(id)); }
-  // a clean on a map the robot no longer has may still be this floor: only when its path lies in these rooms
-  _fits() {
-    const T = this._ht, M = this._M, F = T.fit || (T.fit = {});
-    if (F[M.map_id] == null) F[M.map_id] = !T.pts.length || T.pts.filter(([x, y]) => M.rooms.some((r) => inPoly(x, y, r.poly))).length >= .9 * T.pts.length;
-    return F[M.map_id];
+  // The robot's saved maps from the add-on (rest_command.mova_map): the floors the config has no plan of. Again when a map changes.
+  async _loadFloors() {
+    const r0 = this.attr("map", "rooms"), key = [this.attr("map", "map_id"), this.attr("map", "updated_at"), r0 && typeof r0 === "object" ? Object.values(r0).map((r) => r && r.name).join() : ""].join("|");
+    if (this._mapNo || this._flBusy || this._flKey === key || !this._tracks || Date.now() - (this._flT || 0) < 15000 * 2 ** Math.min(this._flFail || 0, 6)) return;
+    this._flBusy = true; this._flT = Date.now();
+    const cfg = this._cfg, r = await this._rest("mova_map", {}), maps = r.ok && Array.isArray(r.body.maps) ? r.body.maps : null, out = [];
+    for (const m of maps || []) {
+      const had = this._Fc.find((f) => String(f.M.map_id) === String(m.map_id));
+      if (had && had.gen && m.name) had.name = m.name;
+      if (had && !m.selected) continue;
+      const b = m.selected ? r.body : (await this._rest("mova_map", { map: +m.map_id })).body, plan = String(b.map_id) === String(m.map_id) && planOf(b); // an add-on without ?map= answers with the selected one
+      const ids = (rooms) => rooms.map((q) => q.id).filter((id) => id > 0).sort().join();
+      if (had && (!plan || ids(plan.rooms) === ids(had.M.rooms))) continue; // the plan in the config is good; with other rooms it is out of date
+      const own = had ? had.cfg : (Array.isArray(cfg.floors) ? cfg.floors : []).find((f) => f && String(f.map_id) === String(m.map_id)) || (!cfg.plan && maps.length === 1 ? cfg : {});
+      if (own.hide) continue;
+      const M = plan && buildModel({ ...own, plan }); if (M) out.push({ M, name: had ? had.name : own.name || own.floor_name || m.name || `Map ${m.map_id}`, auto: true });
+    }
+    this._flBusy = false;
+    if (cfg !== this._cfg) return;
+    if (r.missing) { this._mapNo = true; this._update(true); return; }
+    if (!maps) { this._flFail = (this._flFail || 0) + 1; return; }
+    this._flFail = 0; this._flKey = key;
+    const at = (id) => maps.findIndex((m) => String(m.map_id) === String(id));
+    this._saved = maps.map((m) => String(m.map_id));
+    const cur = this._Fc.filter((f) => at(f.M.map_id) >= 0 && !out.some((o) => String(o.M.map_id) === String(f.M.map_id))); // a plan of a map the robot has replaced goes
+    this._F = cur.length || out.length ? [...cur, ...out] : this._Fc; if (this._F !== this._Fc) this._F.sort((a, b) => at(a.M.map_id) - at(b.M.map_id));
+    this._update(true);
   }
   _goFloor(id) { // its newest clean comes with it, as in the vendor app
     const home = String(this._robM().map_id) === String(id), t = home ? null : (this._tracks || []).find((k) => this._tmap && String(this._tmap.get(k)) === String(id));
@@ -1774,7 +1806,7 @@ class MovaGlassCard extends HTMLElement {
   _floorBar(cleaning) {
     const el = this.$(".floors"), F = this._F || [], show = F.length > 1 && !cleaning, rob = this._floorOf(this.attr("map", "map_id"));
     el.classList.toggle("on", show); if (!show) return;
-    const key = [this._M.map_id, rob && rob.M.map_id].join(); if (el.dataset.k === key) return; el.dataset.k = key;
+    const key = [this._M.uid, rob && rob.M.uid, ...F.map((f) => f.M.uid + f.name)].join(); if (el.dataset.k === key) return; el.dataset.k = key;
     el.innerHTML = F.map((f) => `<button data-act="floor" data-id="${esc(f.M.map_id)}" aria-pressed="${f.M === this._M}">${esc(f.name)}${f === rob ? '<i aria-label="the robot is here"></i>' : ""}</button>`).join("");
   }
   _mapPane(ph, docked, force) {
@@ -1782,13 +1814,19 @@ class MovaGlassCard extends HTMLElement {
     const M = this._M, setup = this.$(".setup");
     setup.style.display = M ? "none" : "flex";
     this.$(".planwrap").style.display = M ? "" : "none";
-    if (!M) { setup.innerHTML = "<div><b>Add the plan to the card config.</b><br>Run <b>tools/export_plan.py</b> on the add-on's map and paste its output under <b>plan:</b>.</div>"; this.$(".pfoot .f1").textContent = ""; this.$(".pfoot .f2").textContent = ""; return; }
+    this._loadFloors();
+    if (!M) {
+      const lp0 = this.attr("map", "live_path"); if (lp0 && Array.isArray(lp0.points)) this._feedPath(lp0); else if (this._hass && !this._tracks && this._lpRest !== false) this._pull(); // the floors come after it
+      setup.innerHTML = this._mapNo || this._lpRest === false || this._flFail ? "<div><b>No map yet.</b><br>Add the package <b>docs/ha/mova_map_path.yaml</b> to Home Assistant, or run <b>card/export_plan.py</b> on the add-on's map and paste its output under <b>plan:</b>.</div>" : this._flKey != null ? "<div><b>The robot has no saved map yet.</b></div>" : "<div>Loading the map…</div>"; this.$(".pfoot .f1").textContent = ""; this.$(".pfoot .f2").textContent = ""; return; }
     const mp = this._mapAttrs();
     // staleness: a known map id or room list that differs from the plan's. Unknown is not stale
     const roomIds = mp.rooms && typeof mp.rooms === "object" ? Object.keys(mp.rooms).filter((k) => !(mp.rooms[k] && mp.rooms[k].hidden)).sort().join() : null; // the plan has no hidden rooms
     // coordinates and room ids of another saved map mean nothing on this plan: no robot, trail, room marks or commands
-    const other = mp.mapId != null && String(mp.mapId) !== String(M.map_id), away = other && !!this._floorOf(mp.mapId); // away: another floor on screen, by choice
-    const stale = other ? !away : roomIds != null && roomIds !== M.rooms.map((r) => String(r.id)).sort().join();
+    // a robot gives a map a new id when it updates it. Without a way to fetch the maps, a plan whose id it no longer has is that same map, out of date
+    const diff = mp.mapId != null && String(mp.mapId) !== String(M.map_id), gone = !this._own && diff && !this._floorOf(mp.mapId) && (this._saved ? !this._saved.includes(String(M.map_id)) : this._mapNo || this._lpRest === false);
+    const other = this._own || (diff && !gone), away = this._own || (other && !!this._floorOf(mp.mapId)); // away: another floor, or the map of a past clean, on screen by choice
+    const auto = (this._F.find((f) => f.M === M) || {}).auto;
+    const stale = gone || (other ? !away : !auto && roomIds != null && roomIds !== M.rooms.map((r) => String(r.id)).sort().join());
     this._away = other;
     if (other) { mp.pos = null; mp.done = []; }
     mp.other = other;
@@ -1803,7 +1841,7 @@ class MovaGlassCard extends HTMLElement {
     this.$('.callout [data-act="clean"]').disabled = !this.online;
     const wrap = this.$(".planwrap"); if (!wrap.offsetWidth) { this._planKey = null; return; }
     const robotIn = docked && this.online && !other;
-    const key = [M.map_id, wrap.clientWidth, wrap.clientHeight, robotIn, this._day, stale].join();
+    const key = [M.uid, wrap.clientWidth, wrap.clientHeight, robotIn, this._day, stale].join();
     if (key !== this._planKey) { this._planKey = key; this._drawPlan(robotIn, stale); }
     // trail: positions this card has seen while open, cleared when a new task starts
     const cleaning = ["cleaning", "paused", "returning"].includes(ph.key);
@@ -1826,7 +1864,7 @@ class MovaGlassCard extends HTMLElement {
       f1.innerHTML = `<b>${esc(this._doing(ph))}</b>${this.ok("room") && rid != null ? " · " + esc(this.roomName(rid, this.attr("room", "room_name"))) : ""}`;
       f2.innerHTML = [this.ok("area") && `<b>${Math.round(this.num("area"))} m²</b>`, this.ok("time") && `<b>${Math.round(this.num("time"))} min</b>`].filter(Boolean).join(" · ");
     } else {
-      f1.innerHTML = this._zoning ? "<b>Zone</b> · drag a rectangle, then Clean zone" : this._ht ? "" : away ? `The robot is on <b>${esc(this._floorOf(mp.mapId).name)}</b>` : other ? "Rooms cannot be picked on this map" : `<b>${M.rooms.length} rooms</b> · tap a room to clean it`; // a past clean: its line and the menu need the room
+      f1.innerHTML = this._zoning ? "<b>Zone</b> · drag a rectangle, then Clean zone" : this._ht ? "" : away ? `The robot is on <b>${esc(this._floorOf(mp.mapId).name)}</b>` : other ? "Rooms cannot be picked on this map" : (n => n ? `<b>${n} room${n > 1 ? "s" : ""}</b> · tap a room to clean it` : "")(M.rooms.filter((r) => r.id > 0).length); // a past clean: its line and the menu need the room
       if (this._ht && this._ht.rec && this.$(".screen").classList.contains("phone")) f1.innerHTML = [this._ht.rec.area != null && `<b>${+this._ht.rec.area} m²</b>`, `<b>${+this._ht.rec.minutes || 0} min</b>`].filter(Boolean).join(" · "); // f2 is not shown there
       f2.innerHTML = this._ht ? this._trackLine() : away ? "No cleans here yet" : this._lastClean();
     }
@@ -1993,7 +2031,7 @@ class MovaGlassCard extends HTMLElement {
     const inset = this.$(".inset canvas");
     const M = this._robM();
     if (this.$(".pane.drive").offsetWidth && M && inset.offsetWidth) {
-      const mp = this._mapAttrs(), key = [M.map_id, inset.offsetWidth, inset.offsetHeight, mp.pos && [mp.pos.x, mp.pos.y, mp.pos.a].join()].join();
+      const mp = this._mapAttrs(), key = [M.uid, inset.offsetWidth, inset.offsetHeight, mp.pos && [mp.pos.x, mp.pos.y, mp.pos.a].join()].join();
       if (key !== this._insetKey) { this._insetKey = key; this._drawInset(inset, mp.pos, M); }
     }
   }
@@ -2106,6 +2144,7 @@ class MovaGlassCard extends HTMLElement {
     if (!r.ok || !Array.isArray(b.points)) { this._pullFail = (this._pullFail || 0) + 1; return; }
     if (P && b.id !== P.id && this.attr("map", "live_path")) { this._pullFail = 0; P.need = false; return; } // the route serves the first robot only: this card shows another one
     this._pullFail = 0; this._lpRest = true; this._tracks = Array.isArray(b.tracks) ? b.tracks.map(Number).filter(Number.isFinite) : [];
+    if (Array.isArray(b.saved_maps) && !this._flKey) this._saved = b.saved_maps.map(String);
     this._tmap = new Map(Array.isArray(b.track_maps) && Array.isArray(b.tracks) ? b.tracks.map((t, i) => [+t, b.track_maps[i]]) : []); // the map of each past clean (an older add-on: unknown)
     const Q = { id: b.id, n: +b.from, pts: [], k: +b.k || 1, obs: Array.isArray(b.obstacles) ? b.obstacles : [] };
     this._addPts(Q, b.points, true); Q.n = +b.n;
@@ -2117,7 +2156,13 @@ class MovaGlassCard extends HTMLElement {
     if (v) {
       const r = await this._rest("mova_map_path", { track: +v }), b = r.body;
       if (this._hsel !== v) return;
-      this._ht = { pts: [], k: +b.k || 1, obs: Array.isArray(b.obstacles) ? b.obstacles : [], rec: r.ok ? b : null, why: b.reason };
+      let M = null; // on a map that is no floor now (replaced since, or one the robot had just begun), or with floor found that was in no room: the map as it was then
+      if (r.ok && (!this._floorOf(b.map_id) || b.new_floor) && !this._mapNo) {
+        const m = await this._rest("mova_map", { track: +v }); if (this._hsel !== v) return;
+        if (m.missing) this._mapNo = true;
+        const plan = String(m.body.track) === v && planOf(m.body); M = plan ? buildModel({ plan }) : null; // an add-on without ?track= answers with the selected map
+      }
+      this._ht = { M, pts: [], k: +b.k || 1, obs: Array.isArray(b.obstacles) ? b.obstacles : [], rec: r.ok ? b : null, why: b.reason };
       if (r.ok && Array.isArray(b.points)) this._addPts(this._ht, b.points, true);
     }
     this._update();
@@ -2138,9 +2183,9 @@ class MovaGlassCard extends HTMLElement {
   _trackLine() {
     const b = this._ht.rec; if (!b) return `No path for that clean${this._ht.why ? ` (${esc(this._ht.why)})` : ""}`;
     const k = new Set(this._ht.pts.filter((p) => p.length >= 3).map((p) => p[2])), what = k.has("W") || (k.has("S") && k.has("M")) ? "Vacuum and mop" : k.has("M") ? "Mop" : "Vacuum";
-    return [`<b>${what}</b>`, b.area != null && `<b>${+b.area} m²</b>`, `<b>${+b.minutes || 0} min</b>`, this._off && "not drawn"].filter(Boolean).join(" · ");
+    return [`<b>${what}</b>`, b.area != null && `<b>${+b.area} m²</b>`, `<b>${+b.minutes || 0} min</b>`, this._off ? "not drawn" : this._own && "old map"].filter(Boolean).join(" · ");
   }
-  _offWhy(b) { return this._otherSaved(b) ? "no plan of that map" : b.map_id == null ? "its map is not known" : "its map no longer exists"; }
+  _offWhy() { return this._mapNo ? "it was on another map" : "its map cannot be read"; }
   _doing(ph) { // what the robot does now, and what follows in a "mopping after sweeping" job
     const st = this.sv("state"), after = this._modeKey() === "mopping_after_sweeping";
     const mopped = this._mopSeen || !!(this._lp && this._lp.pts.some((p) => p[2] === "M" || p[2] === "W"));
@@ -2153,7 +2198,7 @@ class MovaGlassCard extends HTMLElement {
   }
   // the saved map's blocked cells inside rooms (furniture, pillars), no-go and no-mop zones, virtual walls; from the plan, so drawn once per layout
   _zonesSvg(PS) {
-    const M = this._M, key = [M.map_id, PS, this._ROT, this._day].join();
+    const M = this._M, key = [M.uid, PS, this._ROT, this._day].join();
     if (this._zKey === key) return this._zSvg;
     const box = ([x0, y0, x1, y1]) => "M" + [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => this._SP(x, y).map((v) => v.toFixed(1)).join(",")).join("L") + "Z";
     const grey = this._day ? "#8e8e93" : "#48484a", dot = this._day ? 'fill="#6e6e73" fill-opacity=".5"' : 'fill="#fff" fill-opacity=".28"';
@@ -2180,7 +2225,7 @@ class MovaGlassCard extends HTMLElement {
     // the robot moves is travel, which the robot does not report and the card does not draw [observed, MOVA S70]
     const T = this._ht || (this._lp ? (this._lp.pts.length > 1 ? this._lp : null) : this._trail.length > 1 ? { pts: this._trail, k: 1 } : null);
     if (!T) return "";
-    const lastPt = T.pts[T.pts.length - 1], key = [this._M.map_id, T === this._ht ? "h" : T === this._lp ? T.id : "t", T.pts.length, lastPt, T.pts[0], T.k, JSON.stringify(T.obs || []), PS, this._ROT, this._day].join("|");
+    const lastPt = T.pts[T.pts.length - 1], key = [this._M.uid, T === this._ht ? "h" : T === this._lp ? T.id : "t", T.pts.length, lastPt, T.pts[0], T.k, JSON.stringify(T.obs || []), PS, this._ROT, this._day].join("|");
     if (key === this._pKey) return this._pSvg; // rebuilt only when the path, its scale or the layout changed
     this._pKey = key;
     const k = T.k || 1, xy = (p) => this._SP(p[0] * k, p[1] * k).map((v) => v.toFixed(1)).join(",");
@@ -2364,7 +2409,7 @@ class MovaGlassCard extends HTMLElement {
   _skShort(id) { const l = this.attr("shortcuts", "shortcuts"), s = Array.isArray(l) && l.find((x) => +x.id === +id); return s ? s.name || `Shortcut ${id}` : `Shortcut ${id}`; }
   _skRender() {
     const open = !!this._skOpen, list = this._skList(), on = this.online, busy = this._skBusy, f = this._skf;
-    const plan = (this._robM() || { rooms: [] }).rooms;
+    const plan = (this._robM() || { rooms: [] }).rooms.filter((r) => r.id > 0);
     const key = JSON.stringify([open, list, on, busy, f, this._skMsg, this._skArm, plan.map((r) => [r.id, r.name]), this.attr("shortcuts", "shortcuts")]);
     if (key === this._skKey) return;
     this._skKey = key;
@@ -2406,7 +2451,7 @@ class MovaGlassCard extends HTMLElement {
         + this._skSel("house.water", "Water", SK_WATER, s.water, dis) + this._skSel("house.times", "Passes", SK_PASSES, s.times, dis)
         + this._skSel("house.route", "Route", SK_ROUTE, s.route, dis);
     } else if (f.kind === "rooms") {
-      const plan = (this._robM() || { rooms: [] }).rooms.map((r) => [r.id, r.name]), ids = plan.map(([id]) => id);
+      const plan = (this._robM() || { rooms: [] }).rooms.filter((r) => r.id > 0).map((r) => [r.id, r.name]), ids = plan.map(([id]) => id);
       const gone = f.pick.filter((id) => !ids.includes(id)); // rooms of the entry the plan does not have: kept, shown by id
       h += `<div class="skl"><span>Rooms</span><small>In the order ticked</small></div>` + chips("skroom", [...plan, ...gone.map((id) => [id, `Room ${id}`])], (id) => f.pick.includes(+id));
       const mixed = f.rooms.length > 1 && SK_SET.some((k) => f.rooms.some((r) => r[k] !== f.rooms[0][k]));

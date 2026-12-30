@@ -44,6 +44,9 @@ GET /api/map (peer "ha"), the selected saved map of upload /9, the map MapEdit e
                                          # else carpet_info: mapdata's carpets.detected); "carpets" are those added
     With "map" false only "device_name", "reason", "destructive_enabled", "maps" and "version" are filled.
     ?map=<id>: the same for any other saved map (another floor); "robot" is then null, as the robot is not on it.
+    ?track=<start>: the same for the map a past clean was made on, as it was then, with "track": <start>.
+    "outline" is there when floor_plan has no rooms or lacks floor the robot found during that clean: what to draw in
+    its place, the same shape, traced from the cells (outline.py). Its room 0 is floor that is in no room.
 GET /api/map/image (peer "ha"): the PNG of the same mapimg.build, so the numbers above match its pixels.
 GET /api/map/path (peer "ha"): the robot's path and obstacles of the current or last clean (forward.path_view), or
     of a past clean from its history map (gallery.Gallery.history, forward.history_track); shape in ENTITIES §6.7.
@@ -62,7 +65,7 @@ import re
 import urllib.parse
 from pathlib import Path
 
-from .. import entities, mapdata, mapimg
+from .. import entities, mapdata, mapimg, outline
 from ..forward import history_track
 
 log = logging.getLogger(__name__)
@@ -219,23 +222,66 @@ class MapPage:
             log.warning("saved map %s cannot be read: %s", map_id, type(e).__name__)
             return saved, entry, None, None
 
+    @staticmethod
+    def _new_floor(frame):
+        """outline.new_floor of a history frame; None too when its cells cannot be read, the rest of it still can."""
+        try:
+            built = mapimg.build(frame)
+            return outline.new_floor(built) if built else None
+        except Exception as e:  # robot data, as in _selected
+            log.warning("the cells of a history map cannot be read: %s", type(e).__name__)
+            return None
+
+    def _of_clean(self, start):
+        """(_selected()'s tuple with the map past clean `start` was made on, as it was then (mapdata.clean_map), the
+        reason when there is none)."""
+        saved = self._selected()[0]
+        history = self._gallery.history() if self._gallery is not None else []
+        item = next((item for s, item, _stored in history if s == start), None)
+        frame, reason = self._gallery._history_frame(item) if item else (None, "no such clean")
+        if frame is None:
+            return (saved, None, None, None), reason
+        try:
+            own, layout = mapdata.clean_map(frame)
+            built = mapimg.build(own, layout)
+            entry = {"map_id": mapdata.curid_of(mapimg.tail_json(frame)) or (own.map_id if own is not frame else None),
+                     "name": None, "rotation": 0, "selected": False, "frame": own,
+                     "new_floor": self._new_floor(frame) if own is not frame else None}
+            return (saved, entry, built, mapdata.from_frame(own, layout) if built else None), "no map in its history map"
+        except Exception as e:  # robot data, as in _selected
+            log.warning("the map of clean %s cannot be read: %s", start, type(e).__name__)
+            return (saved, None, None, None), "its map cannot be read"
+
     async def _map(self, ctx, req, body):
-        """The selected saved map, or with ?map=<id> any other one the robot has (its other floors)."""
-        want = urllib.parse.parse_qs(req.query or "").get("map", [""])[0]
+        """The selected saved map, with ?map=<id> any other one the robot has (its other floors), or with
+        ?track=<start> the map a past clean was made on."""
+        q = {k: v[0] for k, v in urllib.parse.parse_qs(req.query or "").items()}
+        want, track = q.get("map", ""), q.get("track", "")
         if want and not re.fullmatch(r"[0-9]{1,10}", want):
             return 400, {"ok": False, "error": "map must be a saved map's id"}, {}
-        saved, entry, built, model = await asyncio.to_thread(self._by_id, int(want)) if want else self._selected()
+        if track and not re.fullmatch(r"[0-9]{1,12}", track):
+            return 400, {"ok": False, "error": "track must be the start of a past clean"}, {}
+        why = None
+        if track:
+            (saved, entry, built, model), why = await asyncio.to_thread(self._of_clean, int(track))
+        else:
+            saved, entry, built, model = await asyncio.to_thread(self._by_id, int(want)) if want else self._selected()
         out = {"device_name": self._robot, "map": False, "reason": None, "destructive_enabled": bool(self._destructive()),
                "version": "-".join(map(str, self._cache[0])) if self._cache else None,
                "maps": [{"map_id": m["map_id"], "name": m["name"] or f"Map {m['map_id']}", "selected": m["selected"]}
                         for m in (saved or {}).get("maps", ()) if m["map_id"] is not None]}
         if built is None:
-            out["reason"] = self._error or ("no saved map list yet (upload /9)" if saved is None else ("no saved map with that id" if want else
+            out["reason"] = why or self._error or ("no saved map list yet (upload /9)" if saved is None else ("no saved map with that id" if want else
                              "no map is selected") if entry is None else "the map cannot be decoded" if want else
                              "the selected map cannot be decoded")
             return 200, out, {}
-        live = self._live_frame()
+        if track:
+            out["track"] = int(track)
+        live = None if track else self._live_frame()
         boxes = built.rooms
+        plan = model["floor_plan"]
+        drawn = plan if plan and plan["rooms"] else await asyncio.to_thread(outline.outline, built)
+        new = entry.get("new_floor")
         rooms = []
         for rid, r in model["rooms"].items():
             b = boxes.get(rid, {})
@@ -250,9 +296,13 @@ class MapPage:
                    robot=mapimg.vacuum_position(built, live, entities.on_dock(ctx.cache)) if entry["selected"] else None,
                    live_frame_id=live.frame_id if live is not None else None, lists=lists(model),
                    carpets=_carpets(model), carpet_cleanset=self._cleanset(model, entry, live),
-                   floor_plan=model["floor_plan"], blocked=blocked(built, model["floor_plan"]),
+                   floor_plan=plan, blocked=blocked(built, drawn),
                    carpet=cell_runs(built, mapimg.carpet_cells(entry["frame"], built.layout)),
                    carpets_found=[[c["x0"], c["y0"], c["x1"], c["y1"]] for c in model["carpets"]["detected"] or ()])
+        if new and drawn:
+            drawn = {**drawn, "rooms": [new] + drawn["rooms"]}
+        if drawn is not plan:
+            out["outline"] = drawn
         if "furniture" in model:  # slice F's key (absent before F is merged); None or absent hides the section
             out["furniture"] = model["furniture"]
         return 200, out, {}
@@ -284,24 +334,29 @@ class MapPage:
         view = f.path_view(int(since) if re.fullmatch(r"[0-9]{1,9}", since) else 0, q.get("id"))
         tracks = [(start, item) for start, item, stored in history if stored]
         maps = await asyncio.to_thread(lambda: [self._gallery.history_map_id(item) for _start, item in tracks])
-        return 200, {**view, "tracks": [start for start, _item in tracks], "track_maps": maps}, {}
+        return 200, {**view, "tracks": [start for start, _item in tracks], "track_maps": maps, "saved_maps": self._ids()}, {}
+
+    def _ids(self):
+        """The ids of the saved maps the robot has now."""
+        return [m["map_id"] for m in (self._selected()[0] or {}).get("maps", ()) if m["map_id"] is not None]
 
     async def _track(self, start, history):
         """A past clean from its history map: the path_view shape plus the record's basics, else 404 with the reason.
         map_id: the saved map the robot was using when that clean ended, by the id it had then (mapdata.saved_map_id),
         None when the history map does not say or its two signs disagree; saved_maps: the ids of the saved maps now.
-        Ids change when the robot updates a map, so one that is not in saved_maps says nothing (ENTITIES §6.7)."""
+        Ids change when the robot updates a map, so one that is not in saved_maps says nothing (ENTITIES §6.7).
+        new_floor: it found floor that was in no room of that map; /api/map?track= has it."""
         item = next((item for s, item, _stored in history if s == start), None)
         frame, reason = self._gallery._history_frame(item) if item else (None, "no such clean")
         found = await asyncio.to_thread(history_track, frame) if frame is not None else None  # seconds on a huge clean
         if found is None:
             return 404, {"available": False, "reason": reason or "no path in its history map"}, {}
         points, k, obstacles = found
+        new = await asyncio.to_thread(self._new_floor, frame)
         args = item[3]
         area, minutes = (args.get(p) if type(args.get(p)) is int else None for p in (3, 2))
-        maps = (self._selected()[0] or {}).get("maps", ())
         return 200, {"id": f"t{start}", "from": 0, "n": len(points), "k": k, "points": points, "obstacles": obstacles,
                      "start": start, "map_id": mapdata.saved_map_id(frame),
-                     "saved_maps": [m["map_id"] for m in maps if m["map_id"] is not None],
+                     "saved_maps": self._ids(), "new_floor": new is not None,
                      "area": area, "minutes": minutes,
                      "completed": args.get(13) == 1 or args.get(13) is True}, {}

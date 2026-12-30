@@ -20,24 +20,33 @@ import sys
 
 
 def outline(walls):
-    """floor_plan walls -> polygon [[x, y, type]]; zero-length walls (the robot's corner markers) are dropped."""
-    return [[w["x0"], w["y0"], (w.get("raw") or {}).get("type", 0)]
-            for w in walls if (w["x0"], w["y0"]) != (w["x1"], w["y1"])]
+    """floor_plan walls -> polygon [[x, y, type]]; zero-length walls (the robot's corner markers) are dropped. raw is an
+    object with "type", or in the robot's compact form a list that starts with it."""
+    def kind(raw):
+        return (raw.get("type", 0) if isinstance(raw, dict) else raw[0] if raw else 0) or 0
+    return [[w["x0"], w["y0"], kind(w.get("raw"))] for w in walls if (w["x0"], w["y0"]) != (w["x1"], w["y1"])]
 
 
 def export(api_map, api_rooms):
     settings = {r["id"]: r for r in api_rooms.get("rooms", [])}
-    walls = {r["id"]: r["walls"] for r in api_map["floor_plan"]["rooms"]}
+    plan = api_map.get("outline") or api_map.get("floor_plan")  # outline: traced by the add-on where the walls lack
+    if not plan or not plan.get("rooms"):
+        sys.exit("this map has neither walls nor an outline")
+    walls = {r["id"]: r["walls"] for r in plan["rooms"]}
     rooms = []
+    if 0 in walls:  # floor that is in no room yet
+        poly = outline(walls[0])
+        rooms.append({"id": 0, "name": "", "type": None, "material": None, "direction": None, "poly": poly,
+                      "label": [sum(p[i] for p in poly) // len(poly) for i in (0, 1)]})
     for r in api_map["rooms"]:
         if r.get("hidden") or r["id"] not in walls:
             continue
         s = settings.get(r["id"], {})
         rooms.append({"id": r["id"], "name": r["name"], "type": r["type"], "material": s.get("material") if s else r.get("material"),
                       "direction": s.get("direction") if s else r.get("direction"), "poly": outline(walls[r["id"]]), "label": [r["x"], r["y"]]})
-    doors = [[d["x0"], d["y0"], d["x1"], d["y1"]] for d in api_map["floor_plan"].get("doors", [])]
+    doors = [[d["x0"], d["y0"], d["x1"], d["y1"]] for d in plan.get("doors", [])]
     furniture = [{k: f[k] for k in ("id", "type", "name", "room", "x", "y", "w", "h", "angle")}
-                 for f in api_map.get("furniture", []) if not f.get("hidden")]
+                 for f in api_map.get("furniture") or [] if not f.get("hidden")]
     ch = api_map.get("charger") or {}
     return {"map_id": api_map["map_id"], "rooms": rooms, "doors": doors, "furniture": furniture,
             "charger": {k: ch.get(k) for k in ("x", "y", "a")} if ch else None,
@@ -71,6 +80,13 @@ def self_check():
     assert cells(p["blocked"]) == 1 and cells(p["carpet"]) == 3 and p["rugs"] == [[0, 0, 5, 5], [1, 1, 2, 2]]
     m["rooms"][0].update(material=4, direction=90)  # without /api/rooms: the floor /api/map itself gives
     assert export(m, {})["rooms"][0]["material"] == 4 and export(m, {})["rooms"][0]["direction"] == 90
+    m["floor_plan"]["rooms"][0]["walls"][0]["raw"] = [1, 0, 0, 10, 0, 0, 1]  # the compact form
+    assert export(m, {})["rooms"][0]["poly"][0] == [0, 0, 1]
+    o = {**m, "floor_plan": None, "outline": m["floor_plan"]}
+    assert export(o, {})["rooms"] == export(m, {})["rooms"]
+    o = {**o, "rooms": [], "outline": {"rooms": [{**m["floor_plan"]["rooms"][0], "id": 0}], "doors": []}}
+    assert [(r["id"], r["name"], len(r["poly"])) for r in export(o, {})["rooms"]] == [(0, "", 3)]
+    assert export({**m, "furniture": None}, {})["furniture"] == []  # a map from before furniture, or one just begun
     del m["no_go"], m["walls"], m["blocked"], m["carpet"], m["carpets"], m["carpets_found"]  # an older add-on
     p = export(m, {"rooms": []})
     assert p["no_go"] == [] and p["virtual_walls"] == [] and "blocked" not in p and "carpet" not in p and p["rugs"] == []
