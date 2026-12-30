@@ -329,6 +329,11 @@ svg.g{width:20px;height:20px;flex:none;fill:currentColor}
 .volpop input{flex:1;min-width:0;height:44px;accent-color:var(--accent);background:transparent}
 .banner{position:absolute;left:50%;top:0;transform:translateX(-50%);height:30px;padding:0 14px;font-size:12.5px;font-weight:650;display:none;align-items:center;gap:6px;z-index:4;color:#fff}
 .banner.on{display:flex}
+.floors{position:absolute;left:0;top:0;height:44px;padding:3px;border-radius:22px;display:none;gap:2px;z-index:4}.floors.on{display:flex}
+.floors button{border:0;background:transparent;color:var(--label);font:inherit;font-size:13.5px;font-weight:600;min-width:44px;height:38px;padding:0 13px;border-radius:19px;cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:6px}
+.floors button[aria-pressed=true]{background:rgba(127,127,135,.32)}.floors i{width:7px;height:7px;border-radius:50%;background:#0A84FF}
+.planwrap:has(.callout.on) .floors,.zoning .floors{visibility:hidden}
+.planwrap:has(.floors.on) .banner{top:48px}.banner{pointer-events:none}
 .banner{white-space:nowrap}
 .phone .banner .more{display:none}
 .banner{color:#2a1700}
@@ -498,7 +503,7 @@ svg.g{width:20px;height:20px;flex:none;fill:currentColor}
 .phone .pane{top:66px;left:14px;right:14px;bottom:14px}
 .phone .maptools{gap:8px}
 .phone .maptools .rbtn{width:44px;height:44px}
-.phone .pfoot .f2{display:none}
+.phone .pfoot .f2{display:none}.phone .pfoot .hist{max-width:68%}
 .phone .callout{height:52px}
 .phone .callout b{font-size:15px}
 .phone .callout .go{height:44px;padding:0 16px}
@@ -1217,6 +1222,7 @@ const HTML = `
           <button class="lg round rbtn" data-act="locate" data-pk="locate" aria-label="Locate robot">${svg("pin")}</button>
           <button class="lg round rbtn" data-act="vol" aria-label="Robot volume" aria-expanded="false">${svg("vol")}</button>
         </div>
+        <div class="lg floors" role="group" aria-label="Floor"></div>
         <div class="lg volpop" role="dialog" aria-label="Robot volume"><span>Volume</span><input type="range" min="0" max="100" step="1" aria-label="Robot volume"><b></b></div>
         <div class="lg banner" role="status">Plan out of date<span class="more">: export it again</span></div>
         <div class="hint t">Drag a rectangle on the plan</div>
@@ -1309,7 +1315,10 @@ class MovaGlassCard extends HTMLElement {
     Object.keys(TANKS).forEach((k) => { if (k !== "mop_pad") this._e[k] = id("sensor", k); });
     WASH.forEach(([k, d]) => { this._e[k] = id(d, k); });
     CARE.forEach(([k]) => { this._e[k] = id("sensor", `${k}_left`); this._e[k + "_h"] = id("sensor", `${k}_time_left`); });
-    this._M = buildModel(config); this._zKey = null;
+    // every floor the card has a plan of, the plan: one first; _M is the floor on screen, _robM() the one the robot is on
+    const own = buildModel(config), more = (Array.isArray(config.floors) ? config.floors : []).filter((f) => f && f.plan).map((f) => ({ M: buildModel(f), name: f.name }));
+    this._F = own ? [{ M: own, name: config.floor_name }, ...more].filter((f) => f.M).map((f) => ({ M: f.M, name: f.name || `Map ${f.M.map_id}` })) : [];
+    this._M = own; this._zKey = null; this._fl = null;
     this._planKey = null; this._sel = []; this._zone = null;
     if (this._root) this._full();
   }
@@ -1351,7 +1360,9 @@ class MovaGlassCard extends HTMLElement {
   ok(k) { return !BAD.has(this.sv(k)); }
   num(k) { const v = parseFloat(this.sv(k)); return Number.isFinite(v) ? v : null; }
   attr(k, a) { const s = this.st(k); return s && s.attributes ? s.attributes[a] : undefined; }
-  roomName(id, fallback) { const r = this._M && this._M.rooms.find((x) => x.id === +id); if (r) return r.name; const n = this._cfg.room_names || {}; return n[id] || n[String(id)] || nice(fallback || (id != null ? `Room ${id}` : "")); }
+  _floorOf(id) { return id == null ? null : (this._F || []).find((f) => String(f.M.map_id) === String(id)) || null; }
+  _robM() { const f = this._floorOf(this.attr("map", "map_id")) || (this._F || [])[0]; return f ? f.M : null; } // room ids mean something on the robot's own floor only
+  roomName(id, fallback) { const M = this._robM(), r = M && M.rooms.find((x) => x.id === +id); if (r) return r.name; const n = this._cfg.room_names || {}; return n[id] || n[String(id)] || nice(fallback || (id != null ? `Room ${id}` : "")); }
   get online() { return this.ok("vac"); }
   call(pk, domain, service, data, target) {
     if (!this._hass || !this.online || (pk && this._pend[pk])) return false; // a second tap while sending is ignored
@@ -1611,7 +1622,7 @@ class MovaGlassCard extends HTMLElement {
     return ["Start", "start", "play"];
   }
   _dock(ph) {
-    const on = this.online, M = this._M;
+    const on = this.online, M = this._robM();
     const [label, , icon] = this._primary(ph), st = this.$(".start");
     st.querySelector("b").textContent = label; st.querySelector(".orb").innerHTML = svg(icon, 20, "width:18px;height:18px");
     const rid = this.attr("room", "room_id"), room = this.ok("room") && rid != null ? this.roomName(rid, this.attr("room", "room_name")) : "";
@@ -1674,7 +1685,9 @@ class MovaGlassCard extends HTMLElement {
       case "vol": { const p = this.$(".volpop"), open = !p.classList.contains("on"); p.classList.toggle("on", open); b.setAttribute("aria-expanded", open); this._update(true); break; }
       case "zone": this._zoneMode(!this._zoning); break;
       case "unsel": this._sel = []; this._zone = null; this._update(true); break;
+      case "floor": this._goFloor(b.dataset.id); break;
       case "clean":
+        if (this._away) break;
         if (this._zone) {
           const z = this._zone, box = [Math.min(z[0], z[2]), Math.min(z[1], z[3]), Math.max(z[0], z[2]), Math.max(z[1], z[3])].map(Math.round);
           if (this.call("clean", "vacuum", "send_command", { command: "clean_zone", params: { zones: [box] } }, vac)) { this._zone = null; this._zoneMode(false); }
@@ -1714,6 +1727,7 @@ class MovaGlassCard extends HTMLElement {
       const moved = Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1]);
       if (this._zoning) { if (moved < 8) this._zone = null; this._update(true); return; }
       if (moved > 10) return;
+      if (this._away) return; // room ids repeat between floors: a tap here would clean another room
       const [x, y] = this._PW(...d.b), room = this._M.rooms.find((r) => inPoly(x, y, r.poly));
       if (!room) { this._sel = []; } else { const i = this._sel.indexOf(room.id); i >= 0 ? this._sel.splice(i, 1) : this._sel.push(room.id); }
       this._update(true);
@@ -1735,7 +1749,36 @@ class MovaGlassCard extends HTMLElement {
     if (Date.now() - (this._afterT || 0) < 600000) done = null; // the robot lists rooms as done after the sweep pass, before the mop pass (and before some are swept); between the passes the mode reads "Sweeping" for a while
     return { mapId: this.attr("map", "map_id"), rooms, pos: pos && Number.isFinite(+pos.x) ? pos : null, done: Array.isArray(done) ? done.map(Number) : [] };
   }
+  // The floor on screen: the one picked, else the picked clean's, else the robot's.
+  _pickFloor(cleaning) {
+    if (cleaning) this._fl = null;
+    const rec = this._ht && this._ht.rec, trk = this._hsel && this._tmap ? this._tmap.get(+this._hsel) : null;
+    const f = this._floorOf(this._fl) || this._floorOf(rec ? rec.map_id : trk) || this._floorOf(this.attr("map", "map_id")) || (this._F || [])[0];
+    if (f && f.M !== this._M) { this._M = f.M; this._sel = []; this._zone = null; if (this._zoning) { this._zoning = false; this.$(".screen").classList.remove("zoning"); this.$('[data-act="zone"]').setAttribute("aria-pressed", false); } }
+    // what is loaded belongs to another floor: a clean on a saved map without a plan here, or the latest clean when that was elsewhere
+    const M = this._M, last = this._tracks && this._tmap ? this._tmap.get(this._tracks[0]) : null;
+    this._off = !M ? false : rec ? this._otherSaved(rec) || (String(rec.map_id) !== String(M.map_id) && !this._fits()) : !this._hsel && !cleaning && !!this._floorOf(last) && String(last) !== String(M.map_id);
+  }
+  // Ids change when the robot updates a map, so one it no longer has says nothing
+  _otherSaved(b) { const ids = [b.map_id, this._M.map_id].map(String), now = (b.saved_maps || []).map(String); return ids[0] !== ids[1] && ids.every((id) => now.includes(id)); }
+  // a clean on a map the robot no longer has may still be this floor: only when its path lies in these rooms
+  _fits() {
+    const T = this._ht, M = this._M, F = T.fit || (T.fit = {});
+    if (F[M.map_id] == null) F[M.map_id] = !T.pts.length || T.pts.filter(([x, y]) => M.rooms.some((r) => inPoly(x, y, r.poly))).length >= .9 * T.pts.length;
+    return F[M.map_id];
+  }
+  _goFloor(id) { // its newest clean comes with it, as in the vendor app
+    const home = String(this._robM().map_id) === String(id), t = home ? null : (this._tracks || []).find((k) => this._tmap && String(this._tmap.get(k)) === String(id));
+    this._pickTrack(t ? String(t) : ""); this._fl = home ? null : id; this._update(true);
+  }
+  _floorBar(cleaning) {
+    const el = this.$(".floors"), F = this._F || [], show = F.length > 1 && !cleaning, rob = this._floorOf(this.attr("map", "map_id"));
+    el.classList.toggle("on", show); if (!show) return;
+    const key = [this._M.map_id, rob && rob.M.map_id].join(); if (el.dataset.k === key) return; el.dataset.k = key;
+    el.innerHTML = F.map((f) => `<button data-act="floor" data-id="${esc(f.M.map_id)}" aria-pressed="${f.M === this._M}">${esc(f.name)}${f === rob ? '<i aria-label="the robot is here"></i>' : ""}</button>`).join("");
+  }
   _mapPane(ph, docked, force) {
+    this._pickFloor(["cleaning", "paused", "returning"].includes(ph.key));
     const M = this._M, setup = this.$(".setup");
     setup.style.display = M ? "none" : "flex";
     this.$(".planwrap").style.display = M ? "" : "none";
@@ -1743,15 +1786,24 @@ class MovaGlassCard extends HTMLElement {
     const mp = this._mapAttrs();
     // staleness: a known map id or room list that differs from the plan's. Unknown is not stale
     const roomIds = mp.rooms && typeof mp.rooms === "object" ? Object.keys(mp.rooms).filter((k) => !(mp.rooms[k] && mp.rooms[k].hidden)).sort().join() : null; // the plan has no hidden rooms
-    const stale = (mp.mapId != null && String(mp.mapId) !== String(M.map_id)) || (roomIds != null && roomIds !== M.rooms.map((r) => String(r.id)).sort().join());
-    this.$(".banner").classList.toggle("on", stale);
+    // coordinates and room ids of another saved map mean nothing on this plan: no robot, trail, room marks or commands
+    const other = mp.mapId != null && String(mp.mapId) !== String(M.map_id), away = other && !!this._floorOf(mp.mapId); // away: another floor on screen, by choice
+    const stale = other ? !away : roomIds != null && roomIds !== M.rooms.map((r) => String(r.id)).sort().join();
+    this._away = other;
+    if (other) { mp.pos = null; mp.done = []; }
+    mp.other = other;
+    if (other !== !!this._otherMap) { this._otherMap = other; this._trail = []; }
+    this.$(".banner").innerHTML = other ? 'On another saved map<span class="more">: position not shown</span>' : 'Plan out of date<span class="more">: export it again</span>';
+    const why = this._ht && this._off ? this._offWhy(this._ht.rec) : ""; // a past clean that is not drawn says so on the plan: the phone's footer has no room for it
+    if (why) this.$(".banner").textContent = `Not drawn: ${why}`;
+    this.$(".banner").classList.toggle("on", stale || !!why);
     this.$('[data-act="vol"]').disabled = !this.online;
     this.$('[data-act="locate"]').disabled = !this.online;
-    this.$('[data-act="zone"]').disabled = !this.online;
+    this.$('[data-act="zone"]').disabled = !this.online || other;
     this.$('.callout [data-act="clean"]').disabled = !this.online;
     const wrap = this.$(".planwrap"); if (!wrap.offsetWidth) { this._planKey = null; return; }
-    const robotIn = docked && this.online;
-    const key = [wrap.clientWidth, wrap.clientHeight, robotIn, this._day, stale].join();
+    const robotIn = docked && this.online && !other;
+    const key = [M.map_id, wrap.clientWidth, wrap.clientHeight, robotIn, this._day, stale].join();
     if (key !== this._planKey) { this._planKey = key; this._drawPlan(robotIn, stale); }
     // trail: positions this card has seen while open, cleared when a new task starts
     const cleaning = ["cleaning", "paused", "returning"].includes(ph.key);
@@ -1760,7 +1812,7 @@ class MovaGlassCard extends HTMLElement {
     const lp = this.attr("map", "live_path");
     if (lp && typeof lp === "object" && Array.isArray(lp.points)) this._feedPath(lp);
     else if (cleaning && this._lpRest !== false && Date.now() - (this._pullT || 0) > 15000) this._pull(); // no attribute (no saved map yet): ask the route now and then
-    this._histMenu(cleaning);
+    this._histMenu(cleaning); this._floorBar(cleaning);
     this._wasCleaning = cleaning;
     if (cleaning && mp.pos) { // the fallback trail, typed by what the robot does now
       const st = this.sv("state"), K = st === "mopping" ? "M" : st === "sweeping_and_mopping" ? "W" : "S", l = this._trail[this._trail.length - 1];
@@ -1774,8 +1826,9 @@ class MovaGlassCard extends HTMLElement {
       f1.innerHTML = `<b>${esc(this._doing(ph))}</b>${this.ok("room") && rid != null ? " · " + esc(this.roomName(rid, this.attr("room", "room_name"))) : ""}`;
       f2.innerHTML = [this.ok("area") && `<b>${Math.round(this.num("area"))} m²</b>`, this.ok("time") && `<b>${Math.round(this.num("time"))} min</b>`].filter(Boolean).join(" · ");
     } else {
-      f1.innerHTML = this._zoning ? "<b>Zone</b> · drag a rectangle, then Clean zone" : this._ht ? "" : `<b>${M.rooms.length} rooms</b> · tap a room to clean it`; // a past clean: its line and the menu need the room
-      f2.innerHTML = this._ht ? this._trackLine() : this._lastClean();
+      f1.innerHTML = this._zoning ? "<b>Zone</b> · drag a rectangle, then Clean zone" : this._ht ? "" : away ? `The robot is on <b>${esc(this._floorOf(mp.mapId).name)}</b>` : other ? "Rooms cannot be picked on this map" : `<b>${M.rooms.length} rooms</b> · tap a room to clean it`; // a past clean: its line and the menu need the room
+      if (this._ht && this._ht.rec && this.$(".screen").classList.contains("phone")) f1.innerHTML = [this._ht.rec.area != null && `<b>${+this._ht.rec.area} m²</b>`, `<b>${+this._ht.rec.minutes || 0} min</b>`].filter(Boolean).join(" · "); // f2 is not shown there
+      f2.innerHTML = this._ht ? this._trackLine() : away ? "No cleans here yet" : this._lastClean();
     }
     // volume popover
     const vol = this.num("volume"), vin = this.$(".volpop input");
@@ -1826,7 +1879,7 @@ class MovaGlassCard extends HTMLElement {
     // done rooms: a faint clean sheen
     fx.innerHTML = `<defs><linearGradient id="sheen" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset=".42" stop-color="#fff" stop-opacity=".05"/><stop offset=".5" stop-color="#fff" stop-opacity=".2"/><stop offset=".58" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#fff" stop-opacity=".12"/></linearGradient></defs>`
       + M.rooms.filter((r) => mp.done.includes(r.id)).map((r) => `<path d="${this._P(r.poly)}" fill="url(#sheen)"/>`).join("")
-      + this._zonesSvg(PS) + this._pathSvg(PS);
+      + this._zonesSvg(PS) + (this._off ? "" : this._pathSvg(PS));
     sels.innerHTML = (cur != null && M.rooms.some((r) => r.id === cur) ? `<path class="cur" d="${this._P(M.rooms.find((r) => r.id === cur).poly)}"/>` : "")
       + this._sel.map((id) => M.rooms.find((r) => r.id === id)).filter(Boolean).map((r) => `<path class="sel" d="${this._P(r.poly)}"/>`).join("");
     // robot out of the dock: blue dot with its heading
@@ -1938,13 +1991,14 @@ class MovaGlassCard extends HTMLElement {
     this.$('[data-act="video"]').disabled = !this.online || !this.st("camera");
     this.$$(".cbtn").forEach((b) => { b.disabled = !this.online; });
     const inset = this.$(".inset canvas");
-    if (this.$(".pane.drive").offsetWidth && this._M && inset.offsetWidth) {
-      const mp = this._mapAttrs(), key = [inset.offsetWidth, inset.offsetHeight, mp.pos && [mp.pos.x, mp.pos.y, mp.pos.a].join()].join();
-      if (key !== this._insetKey) { this._insetKey = key; this._drawInset(inset, mp.pos); }
+    const M = this._robM();
+    if (this.$(".pane.drive").offsetWidth && M && inset.offsetWidth) {
+      const mp = this._mapAttrs(), key = [M.map_id, inset.offsetWidth, inset.offsetHeight, mp.pos && [mp.pos.x, mp.pos.y, mp.pos.a].join()].join();
+      if (key !== this._insetKey) { this._insetKey = key; this._drawInset(inset, mp.pos, M); }
     }
   }
-  _drawInset(cv, pos) {
-    const M = this._M, b = cv.getBoundingClientRect(), D = window.devicePixelRatio || 1, W = b.width, H = b.height;
+  _drawInset(cv, pos, M) {
+    const b = cv.getBoundingClientRect(), D = window.devicePixelRatio || 1, W = b.width, H = b.height;
     const s = Math.min((W - 20) / M.HH, (H - 20) / M.HW);
     const off = document.createElement("canvas"); const pad = this._cover ? 40 : 6; houseCanvas(off, M, s, pad, true, false);
     cv.width = Math.round(W * D); cv.height = Math.round(H * D); const c = cv.getContext("2d");
@@ -2052,13 +2106,14 @@ class MovaGlassCard extends HTMLElement {
     if (!r.ok || !Array.isArray(b.points)) { this._pullFail = (this._pullFail || 0) + 1; return; }
     if (P && b.id !== P.id && this.attr("map", "live_path")) { this._pullFail = 0; P.need = false; return; } // the route serves the first robot only: this card shows another one
     this._pullFail = 0; this._lpRest = true; this._tracks = Array.isArray(b.tracks) ? b.tracks.map(Number).filter(Number.isFinite) : [];
+    this._tmap = new Map(Array.isArray(b.track_maps) && Array.isArray(b.tracks) ? b.tracks.map((t, i) => [+t, b.track_maps[i]]) : []); // the map of each past clean (an older add-on: unknown)
     const Q = { id: b.id, n: +b.from, pts: [], k: +b.k || 1, obs: Array.isArray(b.obstacles) ? b.obstacles : [] };
     this._addPts(Q, b.points, true); Q.n = +b.n;
     if (P && P.id === Q.id && P.n > Q.n) Q.pts.push(...P.pts.slice(-(P.n - Q.n))), Q.n = P.n; // pushed while this was on its way
     this._lp = Q; this._update();
   }
   async _pickTrack(v) {
-    this._hsel = v || null; this._ht = null;
+    this._hsel = v || null; this._fl = null; this._ht = null;
     if (v) {
       const r = await this._rest("mova_map_path", { track: +v }), b = r.body;
       if (this._hsel !== v) return;
@@ -2074,18 +2129,18 @@ class MovaGlassCard extends HTMLElement {
     const s = this.$(".hist"), list = this._tracks || [], show = !cleaning && this._lpRest === true && list.length > 0;
     if (cleaning && this._hsel) { this._hsel = null; this._ht = null; }
     s.hidden = !show; if (!show) return;
-    const key = list.join();
-    if (s.dataset.k !== key) { s.dataset.k = key; s.innerHTML = `<option value="">Latest clean</option>` + list.map((t) => `<option value="${t}">${esc(this._when(t))}</option>`).join(""); }
+    const on = (t) => { const f = (this._F || []).length > 1 && this._tmap && this._floorOf(this._tmap.get(t)); return f ? ` · ${f.name}` : ""; };
+    const key = list.map((t) => t + on(t)).join();
+    if (s.dataset.k !== key) { s.dataset.k = key; s.innerHTML = `<option value="">Latest clean</option>` + list.map((t) => `<option value="${t}">${esc(this._when(t) + on(t))}</option>`).join(""); }
     if (s.value !== (this._hsel || "")) s.value = this._hsel || "";
   }
   _when(t) { return new Date(t * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); }
   _trackLine() {
     const b = this._ht.rec; if (!b) return `No path for that clean${this._ht.why ? ` (${esc(this._ht.why)})` : ""}`;
-    // "another map": that clean's and the plan's are two maps the robot has now. Ids change when the robot updates a map, so one it no longer has says nothing
-    const ids = [b.map_id, this._M.map_id].map(String), now = (b.saved_maps || []).map(String), other = ids[0] !== ids[1] && ids.every((id) => now.includes(id));
     const k = new Set(this._ht.pts.filter((p) => p.length >= 3).map((p) => p[2])), what = k.has("W") || (k.has("S") && k.has("M")) ? "Vacuum and mop" : k.has("M") ? "Mop" : "Vacuum";
-    return [`<b>${what}</b>`, b.area != null && `<b>${+b.area} m²</b>`, `<b>${+b.minutes || 0} min</b>`, other && "another map"].filter(Boolean).join(" · ");
+    return [`<b>${what}</b>`, b.area != null && `<b>${+b.area} m²</b>`, `<b>${+b.minutes || 0} min</b>`, this._off && "not drawn"].filter(Boolean).join(" · ");
   }
+  _offWhy(b) { return this._otherSaved(b) ? "no plan of that map" : b.map_id == null ? "its map is not known" : "its map no longer exists"; }
   _doing(ph) { // what the robot does now, and what follows in a "mopping after sweeping" job
     const st = this.sv("state"), after = this._modeKey() === "mopping_after_sweeping";
     const mopped = this._mopSeen || !!(this._lp && this._lp.pts.some((p) => p[2] === "M" || p[2] === "W"));
@@ -2098,7 +2153,7 @@ class MovaGlassCard extends HTMLElement {
   }
   // the saved map's blocked cells inside rooms (furniture, pillars), no-go and no-mop zones, virtual walls; from the plan, so drawn once per layout
   _zonesSvg(PS) {
-    const M = this._M, key = [PS, this._ROT, this._day].join();
+    const M = this._M, key = [M.map_id, PS, this._ROT, this._day].join();
     if (this._zKey === key) return this._zSvg;
     const box = ([x0, y0, x1, y1]) => "M" + [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => this._SP(x, y).map((v) => v.toFixed(1)).join(",")).join("L") + "Z";
     const grey = this._day ? "#8e8e93" : "#48484a", dot = this._day ? 'fill="#6e6e73" fill-opacity=".5"' : 'fill="#fff" fill-opacity=".28"';
@@ -2125,7 +2180,7 @@ class MovaGlassCard extends HTMLElement {
     // the robot moves is travel, which the robot does not report and the card does not draw [observed, MOVA S70]
     const T = this._ht || (this._lp ? (this._lp.pts.length > 1 ? this._lp : null) : this._trail.length > 1 ? { pts: this._trail, k: 1 } : null);
     if (!T) return "";
-    const lastPt = T.pts[T.pts.length - 1], key = [T === this._ht ? "h" : T === this._lp ? T.id : "t", T.pts.length, lastPt, T.pts[0], T.k, JSON.stringify(T.obs || []), PS, this._ROT, this._day].join("|");
+    const lastPt = T.pts[T.pts.length - 1], key = [this._M.map_id, T === this._ht ? "h" : T === this._lp ? T.id : "t", T.pts.length, lastPt, T.pts[0], T.k, JSON.stringify(T.obs || []), PS, this._ROT, this._day].join("|");
     if (key === this._pKey) return this._pSvg; // rebuilt only when the path, its scale or the layout changed
     this._pKey = key;
     const k = T.k || 1, xy = (p) => this._SP(p[0] * k, p[1] * k).map((v) => v.toFixed(1)).join(",");
@@ -2309,7 +2364,7 @@ class MovaGlassCard extends HTMLElement {
   _skShort(id) { const l = this.attr("shortcuts", "shortcuts"), s = Array.isArray(l) && l.find((x) => +x.id === +id); return s ? s.name || `Shortcut ${id}` : `Shortcut ${id}`; }
   _skRender() {
     const open = !!this._skOpen, list = this._skList(), on = this.online, busy = this._skBusy, f = this._skf;
-    const plan = this._M ? this._M.rooms : [];
+    const plan = (this._robM() || { rooms: [] }).rooms;
     const key = JSON.stringify([open, list, on, busy, f, this._skMsg, this._skArm, plan.map((r) => [r.id, r.name]), this.attr("shortcuts", "shortcuts")]);
     if (key === this._skKey) return;
     this._skKey = key;
@@ -2351,7 +2406,7 @@ class MovaGlassCard extends HTMLElement {
         + this._skSel("house.water", "Water", SK_WATER, s.water, dis) + this._skSel("house.times", "Passes", SK_PASSES, s.times, dis)
         + this._skSel("house.route", "Route", SK_ROUTE, s.route, dis);
     } else if (f.kind === "rooms") {
-      const plan = this._M ? this._M.rooms.map((r) => [r.id, r.name]) : [], ids = plan.map(([id]) => id);
+      const plan = (this._robM() || { rooms: [] }).rooms.map((r) => [r.id, r.name]), ids = plan.map(([id]) => id);
       const gone = f.pick.filter((id) => !ids.includes(id)); // rooms of the entry the plan does not have: kept, shown by id
       h += `<div class="skl"><span>Rooms</span><small>In the order ticked</small></div>` + chips("skroom", [...plan, ...gone.map((id) => [id, `Room ${id}`])], (id) => f.pick.includes(+id));
       const mixed = f.rooms.length > 1 && SK_SET.some((k) => f.rooms.some((r) => r[k] !== f.rooms[0][k]));

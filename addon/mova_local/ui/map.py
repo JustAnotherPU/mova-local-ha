@@ -20,7 +20,8 @@ GET /api/map (peer "ha"), the selected saved map of upload /9, the map MapEdit e
      "map_id", "name", "rotation",                       # name: saved name, else "Map <id>" (F5's confirm rule)
      "left", "top", "grid", "width", "height", "scale",  # image pixel = ((x - left) / grid * scale,
                                                          #                (top + height * grid - y) / grid * scale)
-     "rooms": [{"id", "name", "type", "hidden", "x0", "y0", "x1", "y1", "x", "y"}],  # mapdata names, mapimg boxes
+     "rooms": [{"id", "name", "type", "hidden", "material", "direction", "x0", "y0", "x1", "y1", "x", "y"}],
+                                                         # mapdata names and floor (raw seg_inf), mapimg boxes
                                                          # (a room without pixels has no box: null coordinates)
      "room_types": {str type: name}, "walls" | "no_go" | "no_mop": [[x0, y0, x1, y1], ...],
      "charger": {"x", "y", "a"} | None, "robot": {"x", "y", "a"} | None, "live_frame_id": int | None,
@@ -42,6 +43,7 @@ GET /api/map (peer "ha"), the selected saved map of upload /9, the map MapEdit e
      "carpets_found": [[x0, y0, x1, y1], ...]}  # the boxes of the carpets the robot found (carpet_polygon,
                                          # else carpet_info: mapdata's carpets.detected); "carpets" are those added
     With "map" false only "device_name", "reason", "destructive_enabled", "maps" and "version" are filled.
+    ?map=<id>: the same for any other saved map (another floor); "robot" is then null, as the robot is not on it.
 GET /api/map/image (peer "ha"): the PNG of the same mapimg.build, so the numbers above match its pixels.
 GET /api/map/path (peer "ha"): the robot's path and obstacles of the current or last clean (forward.path_view), or
     of a past clean from its history map (gallery.Gallery.history, forward.history_track); shape in ENTITIES §6.7.
@@ -203,15 +205,34 @@ class MapPage:
         self._cache = key, out
         return out
 
-    async def _map(self, ctx, req, body):
+    def _by_id(self, map_id):
+        """_selected()'s tuple for the saved map with this id, whether or not it is the selected one."""
         saved, entry, built, model = self._selected()
+        if saved is None or (entry is not None and entry["map_id"] == map_id):
+            return saved, entry, built, model
+        entry = next((m for m in saved["maps"] if m["map_id"] == map_id), None)
+        frame = entry["frame"] if entry else None
+        try:
+            built = mapimg.build(frame) if frame is not None else None
+            return saved, entry, built, mapdata.from_frame(frame) if built else None
+        except Exception as e:  # robot data, as in _selected
+            log.warning("saved map %s cannot be read: %s", map_id, type(e).__name__)
+            return saved, entry, None, None
+
+    async def _map(self, ctx, req, body):
+        """The selected saved map, or with ?map=<id> any other one the robot has (its other floors)."""
+        want = urllib.parse.parse_qs(req.query or "").get("map", [""])[0]
+        if want and not re.fullmatch(r"[0-9]{1,10}", want):
+            return 400, {"ok": False, "error": "map must be a saved map's id"}, {}
+        saved, entry, built, model = await asyncio.to_thread(self._by_id, int(want)) if want else self._selected()
         out = {"device_name": self._robot, "map": False, "reason": None, "destructive_enabled": bool(self._destructive()),
                "version": "-".join(map(str, self._cache[0])) if self._cache else None,
                "maps": [{"map_id": m["map_id"], "name": m["name"] or f"Map {m['map_id']}", "selected": m["selected"]}
                         for m in (saved or {}).get("maps", ()) if m["map_id"] is not None]}
         if built is None:
-            out["reason"] = self._error or ("no saved map list yet (upload /9)" if saved is None else "no map is selected" if entry
-                             is None else "the selected map cannot be decoded")
+            out["reason"] = self._error or ("no saved map list yet (upload /9)" if saved is None else ("no saved map with that id" if want else
+                             "no map is selected") if entry is None else "the map cannot be decoded" if want else
+                             "the selected map cannot be decoded")
             return 200, out, {}
         live = self._live_frame()
         boxes = built.rooms
@@ -219,12 +240,14 @@ class MapPage:
         for rid, r in model["rooms"].items():
             b = boxes.get(rid, {})
             rooms.append({"id": r["id"], "name": r["name"], "type": r["type"], "hidden": r["hidden"],
+                          "material": r["material"], "direction": r["direction"],
                           **{k: b.get(k) for k in ("x0", "y0", "x1", "y1", "x", "y")}})
         out.update(map=True, map_id=entry["map_id"], name=entry["name"] or f"Map {entry['map_id']}",
                    rotation=entry["rotation"], left=built.left, top=built.top, grid=built.grid, width=built.width,
                    height=built.height, scale=built.scale, rooms=rooms, room_types=ROOM_TYPES,
                    walls=_boxes(model["walls"]), no_go=_boxes(model["no_go"]), no_mop=_boxes(model["no_mop"]),
-                   charger=built.charger, robot=mapimg.vacuum_position(built, live, entities.on_dock(ctx.cache)),
+                   charger=built.charger,
+                   robot=mapimg.vacuum_position(built, live, entities.on_dock(ctx.cache)) if entry["selected"] else None,
                    live_frame_id=live.frame_id if live is not None else None, lists=lists(model),
                    carpets=_carpets(model), carpet_cleanset=self._cleanset(model, entry, live),
                    floor_plan=model["floor_plan"], blocked=blocked(built, model["floor_plan"]),
@@ -259,7 +282,9 @@ class MapPage:
             return await self._track(int(track) if re.fullmatch(r"[0-9]{1,12}", track) else None, history)
         since = q.get("since", "")
         view = f.path_view(int(since) if re.fullmatch(r"[0-9]{1,9}", since) else 0, q.get("id"))
-        return 200, {**view, "tracks": [start for start, _item, stored in history if stored]}, {}
+        tracks = [(start, item) for start, item, stored in history if stored]
+        maps = await asyncio.to_thread(lambda: [self._gallery.history_map_id(item) for _start, item in tracks])
+        return 200, {**view, "tracks": [start for start, _item in tracks], "track_maps": maps}, {}
 
     async def _track(self, start, history):
         """A past clean from its history map: the path_view shape plus the record's basics, else 404 with the reason.

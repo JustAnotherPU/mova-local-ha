@@ -2,6 +2,7 @@
 """Print the `plan` snapshot the mova-glass-card config takes, from the add-on's /api/map and /api/rooms.
 
     python3 card/export_plan.py api_map.json api_rooms.json > plan.json
+    python3 card/export_plan.py api_map_4.json > upstairs.json    # another floor: saved from /api/map?map=4
     python3 card/export_plan.py --self-check
 
 Output (JSON, one line): map_id, rooms [{id, name, type, material, direction, poly [[x, y, wall_type]...],
@@ -32,8 +33,8 @@ def export(api_map, api_rooms):
         if r.get("hidden") or r["id"] not in walls:
             continue
         s = settings.get(r["id"], {})
-        rooms.append({"id": r["id"], "name": r["name"], "type": r["type"], "material": s.get("material"),
-                      "direction": s.get("direction"), "poly": outline(walls[r["id"]]), "label": [r["x"], r["y"]]})
+        rooms.append({"id": r["id"], "name": r["name"], "type": r["type"], "material": s.get("material") if s else r.get("material"),
+                      "direction": s.get("direction") if s else r.get("direction"), "poly": outline(walls[r["id"]]), "label": [r["x"], r["y"]]})
     doors = [[d["x0"], d["y0"], d["x1"], d["y1"]] for d in api_map["floor_plan"].get("doors", [])]
     furniture = [{k: f[k] for k in ("id", "type", "name", "room", "x", "y", "w", "h", "angle")}
                  for f in api_map.get("furniture", []) if not f.get("hidden")]
@@ -68,6 +69,8 @@ def self_check():
     assert p["furniture"][0]["id"] == 4 and p["charger"] == {"x": 1, "y": 2, "a": 3}
     assert p["no_go"] == [[1, 2, 3, 4]] and p["no_mop"] == [] and p["virtual_walls"] == [[0, 0, 5, 0]]
     assert cells(p["blocked"]) == 1 and cells(p["carpet"]) == 3 and p["rugs"] == [[0, 0, 5, 5], [1, 1, 2, 2]]
+    m["rooms"][0].update(material=4, direction=90)  # without /api/rooms: the floor /api/map itself gives
+    assert export(m, {})["rooms"][0]["material"] == 4 and export(m, {})["rooms"][0]["direction"] == 90
     del m["no_go"], m["walls"], m["blocked"], m["carpet"], m["carpets"], m["carpets_found"]  # an older add-on
     p = export(m, {"rooms": []})
     assert p["no_go"] == [] and p["virtual_walls"] == [] and "blocked" not in p and "carpet" not in p and p["rugs"] == []
@@ -77,9 +80,16 @@ def self_check():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--self-check"]:
         self_check()
-    elif len(sys.argv) == 3:
-        with open(sys.argv[1]) as a, open(sys.argv[2]) as b:
-            plan = export(json.load(a), json.load(b))
+    elif len(sys.argv) in (2, 3):  # /api/rooms describes the selected map only, so another floor comes without it
+        with open(sys.argv[1]) as a:
+            api_map = json.load(a)
+        if not api_map.get("map", True):
+            sys.exit(f"the add-on has no such map: {api_map.get('reason')}")
+        api_rooms = {}
+        if len(sys.argv) == 3:
+            with open(sys.argv[2]) as b:
+                api_rooms = json.load(b)
+        plan = export(api_map, api_rooms)
         print(json.dumps(plan, separators=(",", ":")))
         print(f"blocked cells: {cells(plan.get('blocked'))}, carpet cells: {cells(plan.get('carpet'))}, "
               f"rugs: {len(plan['rugs'])}", file=sys.stderr)

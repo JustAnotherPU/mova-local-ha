@@ -621,12 +621,14 @@ def test_past_cleans_come_from_the_robots_history_maps(tmp_path):
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(frames.encode(gframe(map_id=22, tail=tail)))
     record(1700000000, "ali_dreame/hist/a")
-    upload("ali_dreame/hist/a", {"tr": "S0,0L100,0L0,100M0,200L50,0", "laser_obstacle": [[10.5, 20.5], [1, 2, 3]]})
+    upload("ali_dreame/hist/a", {"tr": "S0,0L100,0L0,100M0,200L50,0", "laser_obstacle": [[10.5, 20.5], [1, 2, 3]],
+                                  "curid": 4})
     record(1700001000, "ali_dreame/hist/empty", minutes=0)
     upload("ali_dreame/hist/empty", {"tr": ""})
     record(1700002000, "ali_dreame/hist/locked,0123abcd")
     record(1700003000, "ali_dreame/hist/gone")
     assert get_path(p)[1]["tracks"] == [1700001000, 1700000000]  # newest first; encrypted and missing left out
+    assert get_path(p)[1]["track_maps"] == [None, 4]  # the floor of each: tail curid, None when it does not say
     status, body, _ = get_path(p, "track=1700000000")
     assert status == 200 and body["id"] == "t1700000000" and body["k"] == 1
     assert body["points"] == [[0, 0, "S"], [100, 0], [100, 100], [0, 200, "M"], [50, 200]] and body["n"] == 5
@@ -686,6 +688,23 @@ def test_api_map_geometry_of_the_selected_saved_map(tmp_path):
     assert body["live_frame_id"] == 5
     assert body["room_types"]["4"] == "Kitchen" and "0" not in body["room_types"]
     json.dumps(body)  # plain JSON
+
+
+def test_api_map_of_another_floor(tmp_path):
+    f = saved_file(tmp_path)
+    live = frame(7, {"suw": 0}, x=111, y=222)
+    p = page.MapPage(lambda: f, lambda: live)
+
+    def of(query):
+        return asyncio.run(p.routes[("GET", "/api/map")][0](ctx({(3, 2): 0, (4, 1): 1}), SimpleNamespace(query=query), None))
+    status, body, _ = of("map=8")
+    assert status == 200 and body["map"] is True and (body["map_id"], body["name"]) == (8, "Map 8")
+    assert body["robot"] is None  # it is on map 7
+    assert [m["map_id"] for m in body["maps"] if m["selected"]] == [7]
+    assert of("map=7")[1] == of("")[1] and of("")[1]["robot"] == {"x": 111, "y": 222, "a": 90}
+    status, body, _ = of("map=9")
+    assert status == 200 and body["map"] is False and body["reason"] == "no saved map with that id" and body["maps"]
+    assert of("map=x")[0] == 400 and of("map=-7")[0] == 400
 
 
 def test_blocked_cells_are_plan_floor_the_robot_does_not_reach():

@@ -171,6 +171,7 @@ class Gallery:
     def __init__(self, store, saved_map_file, request_photos=True):
         self.store, self.saved_map_file, self.request_photos = store, saved_map_file, request_photos
         self._photos = None
+        self._map_ids = {}  # history map object -> saved map id or None (history_map_id)
         self._obstacles = self._read_obstacles()
         self.routes = {
             ("GET", "/api/gallery"): (self._index, "ha"),
@@ -274,6 +275,16 @@ class Gallery:
     def _history_frame(self, item):
         obj, reason = item[1], item[2]
         return (None, reason) if reason else self._stored_frame(obj)
+
+    def history_map_id(self, item):
+        """The saved map a past clean was made on (mapdata.saved_map_id), or None. The upload of a finished clean does
+        not change, so each is decoded once."""
+        if item[1] not in self._map_ids:
+            frame, _reason = self._history_frame(item)
+            if frame is None:
+                return None  # not kept: the upload may still arrive
+            self._map_ids[item[1]] = mapdata.saved_map_id(frame)
+        return self._map_ids[item[1]]
 
     def history(self):
         """The history maps for GET /api/map/path: [(start, item, stored)], newest first. start: the record's start
