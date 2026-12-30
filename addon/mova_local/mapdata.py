@@ -234,23 +234,13 @@ def _num(v):
     return type(v) in (int, float)
 
 
-def _curid(tail):
-    """Tail `curid`, the id of the saved map a live or history frame belongs to: an int in task frames, a digit string
-    in docked ones and in history maps [observed]. None when absent or not an id (0 and below: no saved map)."""
-    try:
-        n = int(str(tail.get("curid")))
-    except ValueError:
-        return None
-    return n if n > 0 else None
-
-
 def saved_map_id(frame):
     """The saved map the robot was using when it made this live or history frame, by the id it had then: a saved map's
     id changes when the robot updates the map [Tasshack: docs/map.md]. Tail `curid`, else the header id of the saved
     map embedded in tail `rism` [Tasshack: map.py]. None when neither says it or the two disagree. Never the frame's
     own header id: that is a session counter (1 where the saved map is 3 on a MOVA V50 [observed])."""
     tail = mapimg.tail_json(frame)
-    curid, rism = _curid(tail), tail.get("rism")
+    curid, rism = mapimg.curid(tail), tail.get("rism")
     try:
         embedded = frames.decode(rism).map_id if isinstance(rism, str) else None
     except ValueError:
@@ -264,7 +254,7 @@ def live_carpet_cleanset(frame, map_id):
     """`carpetcleanset` of a live frame, when its `curid` names saved map `map_id`; else None. Tasshack copies the
     list from the live map [T map.py:1695-1699]."""
     tail = mapimg.tail_json(frame)
-    return decode(tail)["carpet_cleanset"] if type(map_id) is int and _curid(tail) == map_id else None
+    return decode(tail)["carpet_cleanset"] if type(map_id) is int and mapimg.curid(tail) == map_id else None
 
 
 def _id(k):

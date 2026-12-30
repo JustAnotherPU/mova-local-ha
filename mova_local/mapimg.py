@@ -90,6 +90,16 @@ def tail_json(frame):
     return tail if isinstance(tail, dict) else {}
 
 
+def curid(tail):
+    """Tail `curid`, the id of the saved map a live or history frame belongs to: an int in task frames, a digit string
+    in docked ones and in history maps [observed]. None when absent or not an id (0 and below: no saved map)."""
+    try:
+        n = int(str(tail.get("curid")))
+    except ValueError:
+        return None
+    return n if n > 0 else None
+
+
 def layout_for(tail, frame=None):
     """The layout the integration would pick for an I frame (§6.3); with the frame, a C map whose bits read as A is A."""
     if tail.get("fsm") == 1:
@@ -370,10 +380,21 @@ def _pose(x, y, a, off=None):
     return {"x": x, "y": y, "a": a}
 
 
+def _same_map(saved, live):
+    """live, or None when its tail `curid` names another map than saved. A lost robot opens a temporary map with its
+    own origin [observed, r9419h fw 4.3.9], so its poses and room ids mean nothing on the saved map. A frame without a
+    curid counts as the saved map's."""
+    if live is None or curid(tail_json(live)) in (None, saved.map_id):
+        return live
+    return None
+
+
 def vacuum_position(saved, live, on_dock):
-    """Charger position while on the dock, else the newest live frame's robot pose; None when unknown."""
+    """Charger position while on the dock, else the newest live frame's robot pose; None when unknown or when the frame
+    belongs to another map."""
     if on_dock:
         return saved.charger
+    live = _same_map(saved, live)
     if live is None:
         return None
     return _pose(live.robot_x, live.robot_y, live.robot_angle, tail_json(live).get("nr"))
@@ -411,7 +432,7 @@ def current_room(saved, pos):
 
 
 def camera_attributes(saved, live, on_dock, task_open):
-    completed, pending = segments(live, task_open)
+    completed, pending = segments(_same_map(saved, live), task_open)
     return {"rooms": saved.rooms, "calibration_points": saved.calibration,
             "vacuum_position": vacuum_position(saved, live, on_dock), "charger_position": saved.charger,
             "completed_segments": completed, "pending_segments": pending,
@@ -419,7 +440,7 @@ def camera_attributes(saved, live, on_dock, task_open):
 
 
 def vacuum_attributes(saved, live, on_dock, task_open):
-    return {"completed_segments": segments(live, task_open)[0],
+    return {"completed_segments": segments(_same_map(saved, live), task_open)[0],
             "current_segment": current_room(saved, vacuum_position(saved, live, on_dock))}
 
 

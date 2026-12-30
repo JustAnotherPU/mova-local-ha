@@ -386,6 +386,8 @@ From the saved map frame:
 
 Current room: the room of the grid cell under the robot pose; if that cell is no room, the smallest room box that contains the pose; else none.
 
+A newest live frame whose tail `curid` names another map than the saved one gives no pose (off the dock), no current room and no completed or pending segments: a lost robot opens a temporary map with its own origin [observed, r9419h fw 4.3.9]. A frame without `curid`, or with 0 or below, counts as the saved map's.
+
 Attributes of `camera.<P>_map` (the page reads all of these) [observed keys]:
 
 | Attribute | Value |

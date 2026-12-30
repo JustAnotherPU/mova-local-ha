@@ -347,6 +347,29 @@ def test_vacuum_position_from_live_header():
     assert mapimg.vacuum_position(m, live(tail={"nr": 1}), on_dock=False) is None
 
 
+def test_live_frame_of_another_map_gives_no_pose_room_or_segments():
+    m = mapimg.build(make_frame("A", map_id=12), "A")
+    pose = (LEFT + 2 * GRID + 10, TOP + 2 * GRID + 10, 0)  # in room A
+
+    def on(curid):
+        tail = {"combinecleanedarea": [[A_ID]], "combinenotcleanedarea": [[B_ID]]}
+        return live(robot=pose, tail=tail if curid is None else {**tail, "curid": curid})
+
+    # the saved map's frame (docked frames carry text, task frames an int), and frames that name no map
+    for curid in ("12", 12, None, 0, -1, "x"):
+        assert mapimg.vacuum_position(m, on(curid), on_dock=False) == {"x": pose[0], "y": pose[1], "a": 0}
+        assert mapimg.current_room_sensor(m, on(curid), on_dock=False)[1]["room_id"] == A_ID
+        assert mapimg.camera_attributes(m, on(curid), on_dock=False, task_open=True)["completed_segments"] == [A_ID]
+    for curid in ("40", 40):  # lost: a temporary map with its own origin
+        assert mapimg.vacuum_position(m, on(curid), on_dock=False) is None
+        assert mapimg.current_room_sensor(m, on(curid), on_dock=False) == (None, None)
+        a = mapimg.camera_attributes(m, on(curid), on_dock=False, task_open=True)
+        assert a["vacuum_position"] is a["completed_segments"] is a["pending_segments"] is None
+        assert mapimg.vacuum_attributes(m, on(curid), on_dock=False, task_open=True) == {
+            "completed_segments": None, "current_segment": None}
+        assert mapimg.vacuum_position(m, on(curid), on_dock=True) == m.charger
+
+
 def test_charger_position_null_on_32767():
     m = mapimg.build(make_frame("A", charger=(32767, 32767, 0)), "A")
     assert mapimg.camera_attributes(m, None, on_dock=False, task_open=False)["charger_position"] is None
