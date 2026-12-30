@@ -672,7 +672,8 @@ async def start(cfg, root, host=None):
     app.robot = robot = Robot(broker, guard, cfg)
     robot.firmware, robot.remember_firmware = store.last_firmware() or cfg.robot_firmware or None, store.remember_firmware
     store.firmware = lambda: robot.firmware  # R22: pwd_proven holds for this firmware only
-    app.camera = camera = Camera(robot, store, cfg.camera_pin, cfg.rt_url)  # checks rt_url before anything listens
+    app.camera = camera = Camera(robot, store, cfg.camera_pin, cfg.rt_url,  # checks rt_url before anything listens
+                                 live_max_minutes=cfg.live_max_minutes)
     camera.heal = supervisor_restart if _token() else None  # Docker: no Supervisor, no self-heal
     if cfg.vendor == "dreame" and cfg.tx_product_key and cfg.tx_device_name:
         camera.tx_channel = f"{cfg.tx_product_key}/{cfg.tx_device_name}"

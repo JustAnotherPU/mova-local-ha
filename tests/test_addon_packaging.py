@@ -46,6 +46,8 @@ def _schema_type(f):
         return f"list({'|'.join(kind)})"
     if kind == "str?" and not f.repr:  # secret=True sets repr=False
         return "password?"
+    if kind == "minutes":
+        return "int(0,1440)"  # the supervisor has no kind of its own for this
     return kind
 
 
