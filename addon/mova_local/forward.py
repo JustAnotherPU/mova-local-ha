@@ -19,6 +19,8 @@ from . import entities, frames
 log = logging.getLogger(__name__)
 
 PATH_FILE = "map_path.txt"  # RULES §2
+SUCTION_FILE = "map_suction.json"  # where on that path the suction level changed
+SUCTION_DIR, SUCTION_KEEP = "clean_suction", 200  # the same for each past clean, <start time>.json; newest kept
 PATH_POINTS = 8000  # PROTOCOL §4.5 step 4: points kept; past it the oldest tenth goes, whole tokens only
 TAIL_POINTS = 40  # newest points in the camera's `live_path` attribute (ENTITIES §6.7)
 OBSTACLES_MAX = 50  # laser_obstacle entries served
@@ -50,6 +52,8 @@ class Forward:
         self.obstacles = []  # [[x, y, type]] of the newest laser_obstacle of this task
         file = store.root / PATH_FILE
         self._load(file.read_text(errors="replace") if file.exists() else "")
+        self.suction = self._read_suction()  # [[absolute point index, level], ...]: the level (4.4) from that point on
+        self._recorded = 0  # absolute index of the first point the next cleaning record covers
         # The path an earlier run left, until _watch_task knows whether it is the open task's: (its last write, the
         # index it ends at). Taken here, as every new point writes the file again.
         self._stored = (file.stat().st_mtime, self.base + len(self.points)) if self.points else None
@@ -188,6 +192,7 @@ class Forward:
         new = parse_path(pending + tr, last, _kind(self.points, len(self.points) - 1))
         if not new:
             return  # nothing to draw (no piece started yet, or no token): the text keeps only what gives points
+        self._mark_suction(self.base + len(self.points))
         self.points += new
         self._pass = None
         self.path += "".join(m.group(0) for m in _TOKEN.finditer(tr))
@@ -204,6 +209,10 @@ class Forward:
         self.points = [first] + self.points[cut + 1:]
         self.base += cut
         self.path = encode_path(self.points)
+        if getattr(self, "suction", None):  # not yet set while the stored path loads
+            before = [m for m in self.suction if m[0] <= self.base]
+            self.suction = [[self.base, before[-1][1]]] * bool(before) + [m for m in self.suction if m[0] > self.base]
+            self._write_suction()
 
     def _watch_task(self):
         """A task opens (from idle, as the robot's state says): a new path, however the clean was started (app,
@@ -254,7 +263,7 @@ class Forward:
         if tail is not None:
             start = max(start, len(self.points) - tail)
         return {"id": self.path_id, "from": self.base + start, "n": n, "k": self.scale(self.points),
-                "points": _chunk(self.points, start), "obstacles": self.obstacles}
+                "points": _chunk(self.points, start), "obstacles": self.obstacles, "suction": self.suction}
 
     def scale(self, points):
         saved = self.saved_map()
@@ -287,6 +296,8 @@ class Forward:
         """A new clean starts (a task opened, _watch_task)."""
         self._load("")
         self.obstacles, self._completed, self._after = [], None, False
+        self.suction, self._recorded = [], 0
+        self._write_suction()
         self._set_path("")
 
     def _drop_stored(self):
@@ -298,15 +309,73 @@ class Forward:
         self._load(encode_path([p[:3] for p in new]))  # without the pass a waiting mark gave them
         self._last = last
         self._set_path(self.path)
+        self.suction, self._recorded = self.suction[-1:] and [[0, self.suction[-1][1]]], 0
+        self._write_suction()
 
     def on_event(self, siid, eiid, arguments):
         """A cleaning record (event 4.1) that says completed: the next task may be this job's mop pass (_watch_task)."""
         if (siid, eiid) != (4, 1) or not isinstance(arguments, list):
             return
-        completed = {a["piid"]: a.get("value") for a in arguments
-                     if isinstance(a, dict) and type(a.get("piid")) is int}.get(13)
+        args = {a["piid"]: a.get("value") for a in arguments if isinstance(a, dict) and type(a.get("piid")) is int}
+        self._record_suction(args.get(8))
+        completed = args.get(13)
         if completed == 1 or completed is True:
             self._completed = time.time()
+
+    # ---- suction along the path: the robot's history maps do not carry it, so it is kept here ----
+
+    def _mark_suction(self, at):
+        level = entities.num(self.cache, (4, 4)) if self.cache is not None else None
+        if level is None or (self.suction and self.suction[-1][1] == level):
+            return
+        self.suction = [m for m in self.suction if m[0] < at] + [[at, level]]
+        self._write_suction()
+
+    def _write_suction(self):
+        """Indexes relative to the kept points, as the path text has no base."""
+        try:
+            self.store.write_atomic(SUCTION_FILE, json.dumps([[max(0, i - self.base), v] for i, v in self.suction]).encode())
+        except OSError as e:
+            log.warning("suction marks not saved: %s", type(e).__name__)
+
+    def _read_suction(self):
+        try:
+            marks = json.loads((self.store.root / SUCTION_FILE).read_bytes())
+        except (OSError, ValueError):
+            return []
+        ok = isinstance(marks, list) and all(isinstance(m, list) and [type(v) for v in m] == [int, int] for m in marks)
+        return [[self.base + i, v] for i, v in marks if 0 <= i <= len(self.points)] if ok else []
+
+    def _record_suction(self, start):
+        """A cleaning record came: keep the levels of the points since the record before it, as pieces of path."""
+        first, end = max(0, self._recorded - self.base), len(self.points)
+        self._recorded = self.base + end
+        if type(start) is not int or start <= 0 or first >= end or not self.suction:
+            return
+        marks, pieces = [[i - self.base, v] for i, v in self.suction] + [[end, None]], []
+        for (i, level), (j, _) in zip(marks, marks[1:]):
+            if j <= first:
+                continue
+            i = max(first, i)
+            if i > first and len(self.points[i]) == 2:
+                i -= 1  # a level holds for the line to its first point, which starts at the point before
+            if j - i > 1:
+                pieces.append([level, thin_path(_chunk(self.points[:j], i), TRACK_POINTS)])
+        try:
+            folder = self.store.root / SUCTION_DIR
+            folder.mkdir(exist_ok=True)
+            self.store.write_atomic(f"{SUCTION_DIR}/{start}.json", json.dumps(pieces, separators=(",", ":")).encode())
+            for old in sorted(folder.glob("*.json"), key=lambda p: int(p.stem) if p.stem.isdigit() else 0)[:-SUCTION_KEEP]:
+                old.unlink(missing_ok=True)
+        except OSError as e:
+            log.warning("suction of the clean not saved: %s", type(e).__name__)
+
+    def past_suction(self, start):
+        """[[level, points], ...] of a past clean, or None when this add-on did not record it."""
+        try:
+            return json.loads((self.store.root / SUCTION_DIR / f"{int(start)}.json").read_bytes())
+        except (OSError, ValueError):
+            return None
 
     def _set_path(self, path):
         self.path = path

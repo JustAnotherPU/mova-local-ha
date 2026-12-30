@@ -222,10 +222,11 @@ def child_env():
 class Camera:
     tx_channel = ""  # Dreame: "<product key>/<device name>"
 
-    def __init__(self, robot, store, pin, rt_url="", clock=time.monotonic, wall=time.time):
+    def __init__(self, robot, store, pin, rt_url="", clock=time.monotonic, wall=time.time, live_max_minutes=0):
         check_rt_url(rt_url)
         self.robot, self.store, self.pin, self.rt_url = robot, store, pin, rt_url
         self._clock, self._wall = clock, wall
+        self.live_max_minutes = live_max_minutes  # 0: no cap on how long one monitor may stay open
         self.viewers = 0
         self._rt_lock = asyncio.Lock()
         self._rt = None  # (session, extra fields) of the open monitor
@@ -235,6 +236,7 @@ class Camera:
         self._linger = None  # task that ends a monitor no viewer uses any more (RT_LINGER); viewers is 0 meanwhile
         self._warm = 0.0  # monotonic time the open monitor was started or last gave video
         self._lost = False  # a keep-alive of the open monitor failed: do not use it again
+        self._cap = None  # task that ends the open monitor after live_max_minutes
         self.live = store.root / "live"
         self.segments = []  # [(seq, seconds)], oldest first
         self.error = None
@@ -760,18 +762,34 @@ class Camera:
                 raise
             self._exclusive, self._lost, self._warm = exclusive, False, self._clock()
             self._keep = asyncio.get_running_loop().create_task(self._keep_alive(session))
+            if self.live_max_minutes:
+                self._cap = asyncio.get_running_loop().create_task(self._cap_out(session))
             return session
 
-    async def close_viewer(self, linger=False):
-        """linger: the last viewer leaves the monitor open for RT_LINGER (real-time video only)."""
+    async def close_viewer(self, linger=False, session=None):
+        """linger: the last viewer leaves the monitor open for RT_LINGER (real-time video only).
+        session: what open_viewer returned, so that a viewer of an ended monitor releases nothing of the next one."""
         async with self._rt_lock:
-            if self.viewers == 0:
-                return  # stop() already ended the monitor
+            if self.viewers == 0 or session is not None and (self._rt is None or self._rt[0] != session):
+                return  # stop() or live_max_minutes already ended the monitor
             self.viewers -= 1
             if self.viewers:
                 return
             if linger and RT_LINGER and not self._lost and self._clock() - self._warm < RT_WARM:
                 self._linger = asyncio.get_running_loop().create_task(self._linger_out())
+            else:
+                await self._monitor_end()
+
+    async def _cap_out(self, session):
+        """live_max_minutes after its start the monitor ends, with viewers on it or not (VIDEO §5.7)."""
+        await asyncio.sleep(self.live_max_minutes * 60)
+        async with self._rt_lock:
+            if self._rt is None or self._rt[0] != session:
+                return
+            log.warning("real-time video closed: live_max_minutes (%s) reached", self.live_max_minutes)
+            self.viewers = 0
+            if self._linger is not None:
+                await self._end_linger()
             else:
                 await self._monitor_end()
 
@@ -806,6 +824,9 @@ class Camera:
         if self._keep is not None:
             self._keep.cancel()
             self._keep = None
+        if self._cap is not None and self._cap is not asyncio.current_task():
+            self._cap.cancel()
+            self._cap = None
         session, extra = self._rt
         self._rt = None
         self._monitor_ended = self._clock()
@@ -911,7 +932,7 @@ class Camera:
         before = self._rt
         since = "first start" if self._monitor_ended is None else "camera last closed %.1f s before" % (started - self._monitor_ended)
         try:
-            await self.open_viewer()
+            session = await self.open_viewer()
         except Busy as e:
             return 409, {"error": str(e)}, {}
         except (ClipFailed, *CALL_ERRORS) as e:
@@ -925,7 +946,8 @@ class Camera:
         async def close(keep=False):
             if not closed:  # once: a second close_viewer would release another viewer
                 closed.append(True)
-                await asyncio.shield(self.close_viewer(linger=keep and linger))  # always close, even when the response is cancelled
+                # always close, even when the response is cancelled
+                await asyncio.shield(self.close_viewer(linger=keep and linger, session=session))
         try:
             unreachable = False  # a pull got 504: the robot's video service is reconnecting
             attempt, deadline = 0, time.monotonic() + (XP2P_WAIT if self.tx_channel else 0)
@@ -990,6 +1012,8 @@ class Camera:
                 data = await asyncio.wait_for(reader.read(httpd.CHUNK), RT_READ_TIMEOUT)
             except (OSError, TimeoutError):
                 data = b""
+            if self._rt is None or self._rt[0] != session:
+                data = b""  # the monitor was ended (live_max_minutes, shutdown): this stream is over
             if data:
                 self._warm = self._clock()
             else:

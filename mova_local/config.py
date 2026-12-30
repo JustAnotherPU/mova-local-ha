@@ -23,7 +23,7 @@ class ConfigError(ValueError):
 
 
 def _opt(kind, default=_REQUIRED, secret=False):
-    # kind: "str" (non-empty), "str?" (may be empty), "port", "bool", or a tuple of choices.
+    # kind: "str" (non-empty), "str?" (may be empty), "port", "bool", "minutes" (0 to 1440), or a tuple of choices.
     kw = {"metadata": {"kind": kind, "required": default is _REQUIRED}, "repr": not secret}
     return field(**kw) if default is _REQUIRED else field(default=default, **kw)
 
@@ -87,6 +87,7 @@ class Config:
     camera_pin_change: bool = _opt("bool", False)  # PLAN3 §2: the ingress PIN change route (slice D); off until T5
     camera_pin_remove: bool = _opt("bool", False)  # ingress PIN removal and first set; never run on a robot yet
     rt_url: str = _opt("str?", "")
+    live_max_minutes: int = _opt("minutes", 0)  # end a real-time monitor after this long, viewers or not; 0 = off
     ledger_import_file: str = _opt("str?", "")
     # built-in Tencent hub
     tx_product_key: str = _opt("str?", "")
@@ -207,6 +208,8 @@ def robot_configs(cfg):
 def _valid(kind, value):
     if kind == "port":
         return type(value) is int and 1 <= value <= 65535
+    if kind == "minutes":
+        return type(value) is int and 0 <= value <= 1440  # a day
     if kind == "bool":
         return type(value) is bool
     if isinstance(kind, tuple):

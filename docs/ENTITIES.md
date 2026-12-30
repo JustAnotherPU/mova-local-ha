@@ -388,6 +388,8 @@ Current room: the room of the grid cell under the robot pose; if that cell is no
 
 Hidden rooms (tail `delsr`: deleted or hidden in the app) stay in `rooms`, marked `"hidden": true`. They are not in the camera picture (§6.6), are never the current room, are not offered as `clean_area` segments, and are left out of a `clean_segment`. A room schedule can still name one, so a schedule from before the room was hidden can be saved. The map page still draws them, so they can be shown again.
 
+A newest live frame whose tail `curid` names another map than the saved one gives no pose (off the dock), no current room and no completed or pending segments: a lost robot opens a temporary map with its own origin [observed, r9419h fw 4.3.9]. A frame without `curid`, or with 0 or below, counts as the saved map's.
+
 Attributes of `camera.<P>_map` (the page reads all of these) [observed keys]:
 
 | Attribute | Value |
@@ -436,6 +438,23 @@ The robot's path comes in the live tails' `tr`, each P-frame with only its new p
 `camera.<P>_map` attribute `live_path`: the answer above for the newest 40 points (no `tracks`), so a card follows the path from the pushed attributes without polling and fetches the route only to fill a gap. Small on purpose: HA's recorder stores every attribute change of the camera, and leaves out attributes over 16 kB.
 
 Past cleans come from the robot's own history maps: at each cleaning record (event 4.1, §1) the robot uploads a map named by piid 9 (the gallery's `history_maps`), an I-frame whose tail carries that clean's whole `tr` and its `laser_obstacle` [observed, MOVA S70 Roller, fw 4.3.9: four history maps, `tr` of 15,135 characters for a 47 minute clean, 1,880 for a 5 minute one, empty for a 0 minute one; `laser_obstacle` with three `[x, y]` entries where the live frames had none]. The route decodes the map when asked, with the live path's parser and unit check; the add-on keeps no copy. Its `map_id` is the saved map the robot was using when that clean ended, by the id it had then (ids change when the robot updates a map [Tasshack: docs/map.md]); null when the history map does not say or its two signs disagree. The signs are the tail's `curid` (0 or below says nothing) and the header id of the saved map embedded in the tail as `rism` [observed, MOVA S70 Roller, one saved map: both present and equal]. It is never the history map's own header id, which like a live frame's is a session counter (1 where the saved map is 3 on a MOVA V50 [observed]). So an old clean, or a plan exported earlier, can carry an id that is gone although the floor is the same. The card says "another map" only when `map_id` and the `map_id` of its plan are two different ids and both are in `saved_maps`: two maps the robot has now. A "mopping after sweeping" job gives two records and two maps, each its own entry; whether the mop pass's map also holds the sweep pass is [unverified]. A model that sends its history maps encrypted (`<object>,<key>`), or none, has no past cleans here.
+
+### 6.8 What a clean found (`GET /api/map/clean`)
+
+Web port, peer class `ha`. Read from files the add-on already holds, without calling the robot; only the photo route below can. `track=<start time>` (from `tracks`, §6.7) reads that clean's history map; without it, the live map's obstacles.
+
+| Key | Meaning |
+|---|---|
+| `found` | the objects the robot recognised: `[{"n", "id", "x", "y", "type", "name", "confidence" (%), "ignore", "photo"}]`, `photo` true when its picture is on disk; `id` names the picture, null when the robot took none. The robot's file names are not served |
+| `missed` | rooms or spots it could not get to: `[{"room", "reason", "code", "x", "y"}]` from the tail's `area_clean_detail`; reasons `virtual_wall`, `door_or_threshold`, `obstacle`, `low_obstacle`, `carpet`, `too_low`, `step_too_high`, `threshold_failed` [vendor app plugin 1758, `cleanMissedData`]; `x`, `y` null when it names only the room |
+| `dirt` | the dirt map (`decmap`, a frame of its own) as `{"x", "y", "grid" (mm), "runs": [[row, first, past last, value], ...]}`, or null when the clean has none. Value 1 cleaned, 2 dirty: the low two bits, as the app reads them [vendor app plugin 1758, `DirtyMapView`; observed, r9419h fw 4.3.9] |
+| `rooms` | per room the settings of that clean: `{"id", "name", "suction", "water", "times", "order"}` |
+| `suction` | `[[level, points], ...]`, the path split where the suction level (4.4) changed, or null for a clean this add-on did not see. The history map does not carry it, so the add-on records it while the robot cleans (`clean_suction/<start>.json`, the newest 200) |
+| `map_id`, `saved_maps` | the saved map of that clean, by the id it had then (null when unknown, and for the live map), and the ids of the saved maps now, as in §6.7. The card shows nothing of a clean made on another map the robot has |
+
+`GET /api/map/clean/photo?track=<start>&id=<id>` answers `{"jpg_b64"}` for one object: JSON, since Home Assistant's `rest_command` hands a card text and not bytes. A photo that is not on disk yet is asked of the robot, also while it cleans; the answer is then 202 with `reason` `asked`, and the caller asks again until the photo is there [observed, r9419h fw 4.3.9: 12 to 32 s]. The robot gives each photo once (RULES R3). 404 reasons: `gone` (asked for before and never came), `not now` (the request did not reach the robot), `off` (`obstacle_photos` is off), `no photo`.
+
+`suction` in `GET /api/map/path` and `live_path` is `[[point index, level], ...]`: the level from that point on.
 
 ## 7. Safety
 

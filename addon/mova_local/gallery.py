@@ -19,16 +19,21 @@ Routes:
 Object names (6.9, `rismobj`, 4.1 piid 9) are robot data: they reach the disk only through store.resolve_upload,
 exact lookup, and never appear in the index or a log line (they carry the DID, R6).
 """
+import asyncio
+import hashlib
 import json
 import logging
+import time
 import urllib.parse
 
 from . import frames, mapdata, mapimg
-from .photos import Photos
+from .photos import ANSWER_WITHIN, Photos
+from .photos import FILENAME as PHOTO_NAME
 
 RECOVERY_LIST = (6, 9)  # [T types.py:1682]: JSON with object_name/obj_name, or the bare name [T device.py:974-989]
 HISTORY_EVENT, HISTORY_FILE = (4, 1), 9  # [T types.py:1610, 4505-4511]: "<object>" or "<object>,<key>" (AES)
 HISTORY_MAX = 50  # inferred: newest clean records listed
+LATE = 60.0  # s a photo can still come after its request timed out [observed, r9419h fw 4.3.9: 12 to 32 s while cleaning]
 WIFI_ACTION = {"siid": 6, "aiid": 4, "in": []}  # [T types.py:1987, map.py:443-449]
 WIFI_PERIOD = 60.0  # inferred: one Wi-Fi map request a minute is plenty
 W_FRAME = ord("W")  # [T types.py:4602-4606]
@@ -73,6 +78,13 @@ def _photo_file(o):
     """[T map.py:1229-1233]: a file name and picture status 2 (or none given)."""
     f = o.get("file")
     return f if f and len(f) > 1 and o.get("picture_status") in (None, 2) else None
+
+
+def photo_id(o):
+    """A name for an object's photo that does not give the robot's file name away; None without a photo. The same in the
+    live map and in the history map of that clean, where the object's number can differ."""
+    file = _photo_file(o)
+    return hashlib.sha256(file.removeprefix("/").encode()).hexdigest()[:16] if file else None
 
 
 def decode_text(text):
@@ -171,6 +183,8 @@ class Gallery:
     def __init__(self, store, saved_map_file, request_photos=True):
         self.store, self.saved_map_file, self.request_photos = store, saved_map_file, request_photos
         self._photos = None
+        self._disk = Photos(None, store, request=False)  # cache and late arrivals only, never a robot call
+        self._asked = {}  # photo id -> [task, monotonic time it ended or None]
         self._obstacles = self._read_obstacles()
         self.routes = {
             ("GET", "/api/gallery"): (self._index, "ha"),
@@ -187,6 +201,60 @@ class Gallery:
         if self._photos is None:
             self._photos = Photos(_Robot(ctx), self.store, self.request_photos, pwd=True)  # R22 canary
         return self._photos
+
+    def stored_photo(self, o):
+        """The photo of an obstacle when it is on disk already, else None. Never asks the robot (ask_photo does)."""
+        file = _photo_file(o)
+        if file is None or not PHOTO_NAME.fullmatch(file.removeprefix("/")):
+            return None
+        name = file.rsplit("/", 1)[-1]
+        for path in (f"data/record/ai_image/{name}", f"camera/aiimg_{name}"):
+            try:
+                p = self.store.resolve_upload(path)
+                if p.is_file():
+                    with p.open("rb") as f:
+                        if f.read(3) == b"\xff\xd8\xff":
+                            return p
+            except (OSError, ValueError):
+                pass
+        return None
+
+    async def ask_photo(self, ctx, o):
+        """(JPEG or None, reason) of an object, asking the robot when the photo is not on disk, also while it cleans.
+        Does not wait: "asked" says to call again. "gone": it was asked for once and did not come (R3: never twice).
+        "not now": the request did not reach the robot. "off": obstacle_photos is off."""
+        file, pid = _photo_file(o), photo_id(o)
+        if pid is None or not PHOTO_NAME.fullmatch(file.removeprefix("/")):
+            return None, "no photo"
+        data = await self._disk.get(file)
+        if data is not None:
+            return (data, None) if data.startswith(b"\xff\xd8\xff") else (None, "gone")
+        if not self.request_photos:
+            return None, "off"
+        asked = self._asked.get(pid)
+        if asked is not None:
+            task, ended = asked
+            if not task.done() or (time.monotonic() - ended < LATE and not task.result()):
+                return None, "asked"
+        if self.store.ledger_has(file.removeprefix("/")):
+            return None, "gone"
+        if asked is not None:
+            del self._asked[pid]
+            return None, "not now"
+        self._asked[pid] = entry = [None, None]
+
+        async def ask():
+            """True when no upload is coming: refused, denied or offline. False when it can still come late."""
+            t = time.monotonic()
+            try:
+                got = await self.photos(ctx).get(file)
+            except Exception as e:
+                log.warning("photo request failed: %s", type(e).__name__)
+                got = None
+            entry[1] = time.monotonic()
+            return got is None and entry[1] - t < ANSWER_WITHIN - 1
+        entry[0] = asyncio.ensure_future(ask())
+        return None, "asked"
 
     def configs(self, ctx):
         # shortcut: no camera entities (states() may not read files); add them if HA cards need them
