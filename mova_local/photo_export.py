@@ -27,7 +27,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import entities as ent
-from . import gallery, mapimg
+from . import gallery, mapdata, mapimg
 from .commands import RateLimited
 from .photos import FILENAME, Photos
 from .tables import ObstacleType
@@ -40,6 +40,7 @@ TICK = 10.0  # inferred: seconds between state checks
 SETTLE = 60.0  # inferred: the robot must stay finished on the dock this long, so the last map frame is in
 CAP = 30  # photos fetched per pass at most
 PAUSE = 1.0  # s between two fresh requests, so a pass stays far below the global command cap (20 per 10 s)
+PAST = 10  # newest cleaning records whose photos are still asked for
 BACKOFF = 6 * 3600.0  # s without a fresh request after one that brought no photo (unless it arrives late)
 EVENTS_MAX = CAP  # pending HA events kept while HA's broker is away
 MEDIA = "/media"  # the add-on's media:rw map
@@ -136,6 +137,7 @@ class PhotoExport:
         self._logged = set()  # paths already logged as skipped
         self._hold_until, self._failed = 0.0, None  # fresh-request backoff and the path that brought nothing
         self._dirty = False  # the state file is behind self.exported
+        self._past_until = 0.0  # no request for a past clean's photo before this
         self.waiting_for = None  # diagnostic: the value not updated since the robot connected, as "siid.piid" (#21)
         self.error = None  # diagnostic: why the last pass could not write
         self.last_upload_failed = None  # {"at", "path"} of the last fresh request that brought no JPEG
@@ -214,11 +216,12 @@ class PhotoExport:
                 log.info("photo export: map request failed: %s", type(e).__name__)
         self._startup = False
         obs = ctx.map.get("obstacles") if isinstance(ctx.map, dict) else None
-        if obs is None:
+        past = await asyncio.to_thread(self._past, obs or ())
+        if obs is None and not past:
             self._pending = True  # no map yet (a docked robot may not answer the request): try again next tick
             return 0
         todo = []
-        for o in obs:
+        for o in [*(obs or ()), *past]:
             file = gallery._photo_file(o)
             path = file.removeprefix("/") if file else None  # the same prefix rule as photos.Photos.get
             if path is None or path in self._done:
@@ -236,7 +239,10 @@ class PhotoExport:
             return 0
         photos, done, tried, held, saved = self.gallery.photos(ctx), 0, 0, False, ()
         for o, file, path in todo:
-            if tried >= CAP or not self._ready(ctx):
+            if tried >= CAP:
+                self._pending = True  # the rest in the next pass: once the next clean starts, the live map drops them
+                break
+            if not self._ready(ctx):
                 break
             fresh, data = False, await self._cached.get(file)
             if data is None:
@@ -258,6 +264,10 @@ class PhotoExport:
                     log.info("photo export: command cap reached; the rest waits for the next pass")
                     self._pending = True
                     break
+            if data is None and fresh and any(o is p for p in past):
+                self._past_until = self._clock() + BACKOFF  # the live map's photos do not wait for this
+                log.info("photo export: a past clean's photo did not come; no more of those for %.0f h", BACKOFF / 3600)
+                break
             if data is None or not data.startswith(b"\xff\xd8\xff"):
                 if not fresh:
                     self._once(path, "obstacle %d: the stored photo is not a JPEG; skipped", o["n"])
@@ -286,6 +296,24 @@ class PhotoExport:
         if held:
             self._pending = True  # late arrivals are picked up on the next ticks; requests wait for the backoff
         return done
+
+    def _past(self, live):
+        """Obstacles of the newest cleaning records that the live map no longer has: when a clean starts before the
+        robot has settled on its dock, the photos of the one before were never asked for."""
+        if self._clock() < self._past_until:
+            return []
+        seen, out = {gallery._photo_file(o) for o in live}, []
+        try:
+            for _start, item, _stored in self.gallery.history()[:PAST]:
+                frame, _reason = self.gallery._history_frame(item)
+                for o in (mapdata.from_frame(frame).get("obstacles") or ()) if frame is not None else ():
+                    file = gallery._photo_file(o)
+                    if file and file not in seen:
+                        seen.add(file)
+                        out.append(o)
+        except (OSError, ValueError, TypeError, KeyError) as e:  # stored robot data: the live map's photos go on
+            log.info("photo export: past cleans not read: %s", type(e).__name__)
+        return out
 
     async def _save(self, o, path, data, saved):
         now = datetime.fromtimestamp(self._clock()).astimezone()

@@ -134,10 +134,37 @@ def test_status_disabled_or_failed_pictures_are_skipped(tmp_path):
     assert run_pass(ex, ctx) == 0 and ctx.calls == []
 
 
+def test_photos_of_a_clean_the_live_map_no_longer_has(tmp_path):
+    """The next clean began before the robot settled on its dock: the history map still names the photos."""
+    from test_gallery import frame as gframe
+    from mova_local import frames
+    ex, ctx, store = make(tmp_path, [ob(PHOTO)])
+    past = "/data/record/ai_image/501.jpg"
+    put(store, "hist", frames.encode(gframe(map_id=1, tail={"ai_obstacle": [ob(PHOTO), ob(past, kind="158")]})).encode())
+    store.append_event(4, 1, [{"piid": 8, "value": 1700000000}, {"piid": 9, "value": "hist"}], t=1700000060)
+    assert run_pass(ex, ctx) == 2  # PHOTO once: it is in both
+    assert [json.loads(c[1]["in"][0]["value"])["name"] for c in requests(ctx)] == [PHOTO, past]
+    assert ex.last[1]["robot_path"] == past and ex.last[1]["event_type"] == "pet"
+
+
+def test_a_past_photo_that_does_not_come_does_not_hold_the_live_ones(tmp_path, monkeypatch):
+    from test_gallery import frame as gframe
+    from mova_local import frames
+    monkeypatch.setattr(photos, "ANSWER_WITHIN", 0.05)
+    monkeypatch.setattr(photos, "POLL", 0.01)
+    ex, ctx, store = make(tmp_path, [], upload=False)
+    gone = [ob(f"/data/record/ai_image/{i}.jpg") for i in (501, 502)]
+    put(store, "hist", frames.encode(gframe(map_id=1, tail={"ai_obstacle": gone})).encode())
+    store.append_event(4, 1, [{"piid": 8, "value": 1700000000}, {"piid": 9, "value": "hist"}], t=1700000060)
+    assert run_pass(ex, ctx) == 0 and len(requests(ctx)) == 1  # one try, not one per photo
+    assert ex._hold_until == 0.0 and ex._past(()) == []
+
+
 def test_cap_per_pass(tmp_path):
     items = [ob(f"/data/record/ai_image/{i}.jpg") for i in range(photo_export.CAP + 5)]
     ex, ctx, _ = make(tmp_path, items)
     assert run_pass(ex, ctx) == photo_export.CAP and len(requests(ctx)) == photo_export.CAP
+    assert ex._pending  # on the next tick, not after the next clean
     assert run_pass(ex, ctx) == 5  # the next pass takes the rest
 
 
