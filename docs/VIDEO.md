@@ -115,6 +115,7 @@ Broker:
 - MQTT over TLS 1.2 PSK on 8883. Cipher `PSK-AES128-CBC-SHA` at least.
 - PSK identity = `<PK><DN>` (concatenated). PSK = base64-decode(`<SECRET>`), as hex in a mosquitto `psk_file`.
 - The identity is used as the username. Anonymous access only on a loopback listener for the responder.
+- The add-on's hub keeps a silent SDK client for 60 s past 1.5 × its keepalive, where MQTT would have it closed (`KEEPALIVE_GRACE`): on a weak link the pings queue behind the robot's own video, and after a drop the video service needs about a minute to answer again [observed, r9419h fw 4.3.9].
 
 Responder (subscribes on loopback):
 | Robot publishes on | Reply topic | Reply payload |

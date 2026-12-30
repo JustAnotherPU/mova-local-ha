@@ -4,6 +4,7 @@ import asyncio
 import base64
 import ipaddress
 import json
+import logging
 import socket
 import ssl
 import struct
@@ -1218,3 +1219,29 @@ def test_has_video():
     assert flvmod.has_video(head + _tag(18, 30) + _tag(8, 4)) is False  # script data and audio only
     assert flvmod.has_video(head + _tag(8, 4) + _tag(9, 50)) is True
     assert flvmod.has_video(head + _tag(8, 4) + _tag(9, 50)[:6]) is False  # video tag not complete yet
+
+
+def test_late_sdk_ping_keeps_the_session_within_the_grace(tmp_path, hub_files, monkeypatch, caplog):
+    """A robot whose pings are late (weak Wi-Fi during video) stays connected for 1.5 x keepalive + grace."""
+    from mova_local.hub import mqtt as hub_mqtt
+    monkeypatch.setattr(hub_mqtt, "KEEPALIVE_GRACE", 1.5)
+    caplog.set_level(logging.INFO, logger="mova_local.hub.mqtt")
+
+    async def go():
+        h = await started(make_cfg(tmp_path, hub_files))
+        try:
+            r, w = await asyncio.open_connection("127.0.0.1", h.mqtt_port, ssl=psk_client())
+            w.write(m.build_connect(PK + DN, PK + DN, None, 1))  # keepalive 1 s: 1.5 s strict, 3 s with the grace
+            assert [type(p) for p in await packets(r, 1)] == [m.Connack]
+            await asyncio.sleep(2.2)  # past 1.5 x keepalive, inside the grace
+            w.write(m.build_pingreq())
+            assert await packets(r, 1) == [m.Simple(m.PINGRESP)]
+            assert "kept the session" in caplog.text
+            await asyncio.sleep(3.5)  # silent past the grace: the hub closes
+            assert await asyncio.wait_for(r.read(65536), 2) == b""
+            assert "SDK client silent for" in caplog.text and ": closing" in caplog.text
+            assert "keepalive 1 s" in caplog.text and "hub client closed: TimeoutError" in caplog.text
+            w.close()
+        finally:
+            await h.hub.stop()
+    run(go())

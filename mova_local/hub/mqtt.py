@@ -20,6 +20,9 @@ log = logging.getLogger(__name__)
 
 CONNECT_TIMEOUT = 10.0  # inferred: same as the robot broker
 KEEPALIVE_FACTOR = 1.5  # MQTT 3.1.1 §3.1.2.10
+KEEPALIVE_GRACE = 60.0  # s on top of that before a silent SDK client is dropped: on a weak link the robot's pings
+# queue behind its own video. Dropping it then ends the stream, and the video service needs about 60 s to answer
+# again, at a new address [observed, r9419h fw 4.3.9: three drops 18-72 s into pulls, then 5-10 failed pulls each]
 # inferred: XP2P<base64>%<sdk version> (VIDEO §5.4); it becomes an argument of the puller, so it is checked (R5)
 XP2P_INFO = re.compile(r"XP2P[A-Za-z0-9+/=]{1,4000}%[A-Za-z0-9._-]{1,32}")
 METHOD = re.compile(r"[A-Za-z0-9_]{1,64}")  # inferred: method names echoed back in <m>_reply
@@ -125,7 +128,7 @@ class TxBroker:
         try:
             await self._serve(s)
         except (m.ProtocolError, ConnectionError, TimeoutError, ssl.SSLError, OSError) as e:
-            log.info("hub client closed: %s", e or type(e).__name__)
+            log.info("hub client closed: %s", str(e) or type(e).__name__)
         finally:
             self._sessions.discard(s)
             s.close()
@@ -135,9 +138,19 @@ class TxBroker:
                 log.info("SDK client gone (%d still connected)", sum(x.client_id is not None for x in self._sessions))
 
     async def _serve(self, s):
-        buf, timeout = b"", CONNECT_TIMEOUT
+        buf, timeout, late, keepalive = b"", CONNECT_TIMEOUT, None, None
+        loop = asyncio.get_running_loop()
         while True:
-            data = await asyncio.wait_for(s.reader.read(65536), timeout)
+            start = loop.time()
+            try:
+                data = await asyncio.wait_for(s.reader.read(65536), timeout)
+            except TimeoutError:
+                if s.client_id is not None:
+                    log.info("SDK client silent for %.0f s (keepalive %s s): closing", loop.time() - start, keepalive)
+                raise
+            if late is not None and loop.time() - start > late:
+                log.info("SDK client silent for %.0f s, over 1.5 x its keepalive (%s s); kept the session",
+                         loop.time() - start, keepalive)
             if not data:
                 return
             packets, buf = m.parse(buf + data)
@@ -147,8 +160,10 @@ class TxBroker:
                         raise m.ProtocolError("first packet is not CONNECT")
                     s.client_id = pkt.client_id or "(empty)"  # the PSK handshake already authenticated it
                     s.writer.write(m.build_connack(0))
-                    timeout = pkt.keepalive * KEEPALIVE_FACTOR or None
-                    log.info("SDK client connected")
+                    keepalive = pkt.keepalive
+                    late = pkt.keepalive * KEEPALIVE_FACTOR or None
+                    timeout = late + KEEPALIVE_GRACE if late else None
+                    log.info("SDK client connected (keepalive %s s)", pkt.keepalive)
                 elif not self._packet(s, pkt):
                     return
 
