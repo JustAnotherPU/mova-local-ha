@@ -219,9 +219,8 @@ class PhotoExport:
         self._startup = False
         obs = ctx.map.get("obstacles") if isinstance(ctx.map, dict) else None
         past = await asyncio.to_thread(self._past, obs or ())
-        if obs is None and not past:
+        if obs is None:
             self._pending = True  # no map yet (a docked robot may not answer the request): try again next tick
-            return 0
         todo = []
         for o, of in [*((o, LIVE) for o in obs or ()), *past]:
             file = gallery._photo_file(o)

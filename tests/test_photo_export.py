@@ -167,7 +167,23 @@ def test_a_past_photo_has_a_room_from_its_own_map_only(tmp_path, monkeypatch, on
     assert side["room_name"] == room
 
 
+@pytest.mark.parametrize("done", [False, True])
+def test_a_past_clean_does_not_end_the_wait_for_the_live_map(tmp_path, done):
+    from test_gallery import frame as gframe
+    from mova_local import frames
+    ex, ctx, store = make(tmp_path, [])
+    ctx.map, ex.request_map, ex._pending = None, None, False
+    past = "/data/record/ai_image/501.jpg"
+    put(store, "hist", frames.encode(gframe(map_id=1, tail={"ai_obstacle": [ob(past)]})).encode())
+    store.append_event(4, 1, [{"piid": 8, "value": 1700000000}, {"piid": 9, "value": "hist"}], t=1700000060)
+    if done:
+        ex._done.add(past.removeprefix("/"))
+    assert run_pass(ex, ctx) == (0 if done else 1)
+    assert ex._pending
+
+
 def test_a_past_photo_that_does_not_come_does_not_hold_the_live_ones(tmp_path, monkeypatch):
+    monkeypatch.setattr(photo_export, "WAIT", 0.05)
     from test_gallery import frame as gframe
     from mova_local import frames
     monkeypatch.setattr(photos, "ANSWER_WITHIN", 0.05)
