@@ -9,6 +9,7 @@ import signal
 import struct
 import sys
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -334,6 +335,87 @@ def test_live_without_stdin_is_a_plain_pull(lan_loopback):
 
 
 # --- the robot does not answer a video request made before its video service is ready ---
+@pytest.mark.parametrize("robot, answered, ignored", [  # the order is that of text, so the ports come in bands
+    (35181, [10240, 34524, 34869, 35174, 54071, 65535], [34525, 34868, 35175, 35181, 54070]),
+    (45029, [44363, 44708, 45028, 54071], [44364, 44707, 45030, 54070]),
+    (58130, [32752, 54071, 57482, 57827], [32753, 54070, 57483, 57826, 58131, 65535]),
+])
+def test_the_robot_answers_only_names_that_sort_before_its_own(robot, answered, ignored):
+    agent = ("192.0.2.10", 20002)
+    peer = info.peer_name(agent, ("192.0.2.77", robot))
+    for port in answered + ignored:
+        assert client.answers(peer, info.peer_name(agent, (agent[0], port))) == (port in answered), port
+
+
+@pytest.mark.parametrize("robot", [1024, 10240, 32768, 41266, 60999, 65535])
+def test_our_port_gives_a_name_the_robot_answers(robot):
+    agent = ("127.0.0.1", 20002)
+    peer = info.peer_name(agent, ("127.0.0.1", robot))
+
+    async def go():
+        ports = set()
+        for _ in range(30):
+            transport, _p = await client._bind(asyncio.DatagramProtocol, "127.0.0.1", peer)
+            ports.add(transport.get_extra_info("sockname")[1])
+            transport.close()
+            await asyncio.sleep(0)
+        return ports
+    ports = asyncio.run(go())
+    assert len(ports) > 20  # a new one per connection
+    assert all(client.answers(peer, info.peer_name(agent, ("127.0.0.1", p))) for p in ports)
+
+
+def test_the_only_port_the_robot_answers_is_found():
+    agent, robot = ("203.0.113.46", 20002), ("203.0.113.77", 42409)  # addresses that leave us one port of 55296
+
+    async def go():
+        transport, _p = await client._bind(asyncio.DatagramProtocol, "127.0.0.1", info.peer_name(agent, robot))
+        port = transport.get_extra_info("sockname")[1]
+        transport.close()
+        return port
+    assert asyncio.run(go()) == 42409
+
+
+def test_ports_in_use_do_not_stop_the_connection(monkeypatch):
+    async def go():
+        peer = info.peer_name(("127.0.0.1", 20002), ("127.0.0.1", 40000))
+        first, _p = await client._bind(asyncio.DatagramProtocol, "127.0.0.1", peer)
+        taken = first.get_extra_info("sockname")[1]
+        monkeypatch.setattr(client.secrets, "randbelow", lambda n: taken - 10240)  # only ever offers the taken one
+        second, _p = await client._bind(asyncio.DatagramProtocol, "127.0.0.1", peer)
+        other = second.get_extra_info("sockname")[1]
+        first.close(), second.close()
+        return taken, other
+    taken, other = asyncio.run(go())
+    assert other != taken
+
+
+def test_a_name_after_the_robots_gets_no_answer(lan_loopback, monkeypatch, capsys):
+    """The bug itself, on the fake robot: the handshake works, the request is acknowledged, nothing comes back."""
+    real = client.answers
+    monkeypatch.setattr(client, "_bind", bind_where(lambda peer, name: not real(peer, name)))
+
+    async def run(d, agent):
+        out = io.BytesIO()
+        rc = await cli.pull(d.info, agent, PK, DN, out=out)
+        return rc, out.getvalue(), d.requests
+    assert asyncio.run(with_device(run, flv=fake_flv(body=1000))) == (0, b"", [])
+    assert "reason=no answer" in capsys.readouterr().err
+
+
+def bind_where(wanted):
+    async def bind(protocol, ip, peer):
+        agent = info.peer_addrs(peer)[0]
+        for port in range(10240, 65536):
+            if wanted(peer, info.peer_name(agent, (ip, port))):
+                try:
+                    return await asyncio.get_running_loop().create_datagram_endpoint(protocol, local_addr=(ip, port))
+                except OSError:
+                    pass
+        raise AssertionError("no such port")
+    return bind
+
+
 def test_pull_stops_soon_when_the_robot_never_answers(lan_loopback, monkeypatch, capsys):
     monkeypatch.setattr(cli, "ANSWER_WAIT", 0.5)
     monkeypatch.setattr(Device, "_deliver", lambda self, data: None)  # handshake done, request ignored
@@ -351,6 +433,36 @@ def test_pull_stops_soon_when_the_robot_never_answers(lan_loopback, monkeypatch,
     assert took < 3, took  # not STALL (15 s)
     assert "reason=no answer" in errs and "status=none" in errs
     assert d.closed.done()  # the robot is told the connection is over
+
+
+@pytest.mark.parametrize("rtt, wait", [(None, 3.5), (0.0005, 1.0), (0.09, 1.0), (0.25, 1.0), (0.5, 1.5), (1.0, 2.5),
+                                       (2.6, 3.5)])
+def test_the_wait_for_an_answer_follows_the_round_trip(rtt, wait):
+    """A normal link keeps 1 s, so the camera opens as soon as before; only a slow link gets longer."""
+    assert cli.answer_wait(SimpleNamespace(tx=SimpleNamespace(rtt=rtt))) == wait
+
+
+@pytest.mark.parametrize("rtt, status", [(None, "none"), (1.0, "200")])
+def test_pull_waits_longer_for_the_answer_on_a_slow_link_only(lan_loopback, monkeypatch, capsys, rtt, status):
+    """The robot answers 0.8 s after the request; ANSWER_WAIT is 0.3 s here."""
+    monkeypatch.setattr(cli, "ANSWER_WAIT", 0.3)
+    real, late = Device._deliver, []
+    if rtt is not None:
+        monkeypatch.setattr(cli, "answer_wait", lambda s: 2.0)
+
+    def deliver(self, data):
+        asyncio.get_running_loop().call_later(0.8, real, self, data)
+        late.append(data)
+    monkeypatch.setattr(Device, "_deliver", deliver)
+    flv = b"FLV\x01\x05\0\0\0\x09\0\0\0\0" + bytes(5000)
+
+    async def run(d, agent):
+        out = io.BytesIO()
+        await cli.pull(d.info, agent, PK, DN, out=out)
+        return out.getvalue()
+    got = asyncio.run(with_device(run, flv=flv))
+    errs = capsys.readouterr().err
+    assert late and f"status={status}" in errs and got == (b"" if rtt is None else flv), errs
 
 
 def test_pull_exits_not_ready_when_no_session_opens(monkeypatch):

@@ -716,3 +716,47 @@ def test_linger_survives_a_client_that_leaves_during_the_start(tls_files, tmp_pa
             await until(lambda: app.camera.viewers == 0 and app.camera._linger is not None)
             assert ops(seen) == ["start"]
     run(go())
+
+
+# ---- live_max_minutes (the cap on one monitor) ----------------------------------------------------------------------
+
+def test_live_max_minutes_ends_a_watched_monitor_without_linger(tls_files, tmp_path, caplog):
+    """A viewer that never leaves does not keep the camera on: the monitor ends and so does its stream."""
+    async def go():
+        async with linger_app(tls_files, tmp_path, pieces=1000) as (app, seen, hub):
+            app.camera.live_max_minutes = 0.01  # 0.6 s
+            status, _, r, w = await open_flv(app)
+            assert status == 200 and await r.readexactly(len(FLV)) == FLV
+            await asyncio.wait_for(r.read(), 5)  # the hub would go on for 10 s
+            await until(lambda: ops(seen) == ["start", "end"])
+            assert app.camera.viewers == 0 and app.camera._linger is None
+            assert "live_max_minutes (0.01) reached" in caplog.text
+            w.close()
+    run(go())
+
+
+def test_live_max_minutes_ends_a_lingering_monitor(tls_files, tmp_path):
+    async def go():
+        async with linger_app(tls_files, tmp_path, pieces=1000) as (app, seen, hub):
+            app.camera.live_max_minutes = 0.02  # 1.2 s, well inside RT_LINGER
+            await watch_and_leave(app)
+            assert ops(seen) == ["start"] and app.camera._linger is not None
+            await until(lambda: ops(seen) == ["start", "end"])
+            await until(lambda: app.camera._linger is None and app.camera._keep is None)
+    run(go())
+
+
+def test_a_viewer_of_a_capped_monitor_releases_nothing_of_the_next_one(tls_files, tmp_path):
+    async def go():
+        async with linger_app(tls_files, tmp_path) as (app, seen, hub):
+            cam = app.camera
+            cam.live_max_minutes = 0.002
+            old = await cam.open_viewer()
+            await until(lambda: ops(seen) == ["start", "end"] and cam.viewers == 0)
+            cam.live_max_minutes = 0
+            new = await cam.open_viewer()
+            await cam.close_viewer(session=old)  # the viewer the cap cut off leaves late
+            assert cam.viewers == 1 and ops(seen) == ["start", "end", "start"]
+            await cam.close_viewer(session=new)
+            assert cam.viewers == 0
+    run(go())

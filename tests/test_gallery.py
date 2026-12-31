@@ -527,3 +527,53 @@ def test_photo_through_the_real_context_guard_and_ledger(tls_files, tmp_path):
             assert (await handler(ctx, req, None))[0] == 404
             await c.nothing()  # the ledger never lets it be asked twice
     asyncio.run(go())
+
+
+# ---- ask_photo: one object's photo on a tap, also while the robot cleans ----
+
+def ask(g, ctx, times=1, between=0.0):
+    async def go():
+        out = []
+        for _ in range(times):
+            out.append(await g.ask_photo(ctx, ctx.map["obstacles"][0]))
+            await asyncio.sleep(between)
+        return out
+    return asyncio.run(go())
+
+
+def photo_ctx(tmp_path, monkeypatch, **kw):
+    monkeypatch.setattr(photos, "POLL", 0.01)
+    row = ["1.0", "2.0", "158", "0.9", "1.0", "/data/record/ai_image/7.jpg"]
+    return Ctx(Store(tmp_path), tail={"ai_obstacle": [row]}, **kw)
+
+
+def test_ask_photo_does_not_wait_and_asks_once(tmp_path, monkeypatch):
+    ctx = photo_ctx(tmp_path, monkeypatch)
+    g = gallery.Gallery(ctx.store, lambda: None, True)
+    first, second = ask(g, ctx, 2, 0.2)
+    assert first == (None, "asked") and second[0].startswith(b"\xff\xd8\xff") and second[1] is None
+    assert len(ctx.calls) == 1
+
+
+def test_ask_photo_reasons(tmp_path, monkeypatch):
+    ctx = photo_ctx(tmp_path / "off", monkeypatch)
+    assert ask(gallery.Gallery(ctx.store, lambda: None, False), ctx) == [(None, "off")] and not ctx.calls
+    # denied before the publish: the robot never saw it, so a later call asks again
+    ctx = photo_ctx(tmp_path / "deny", monkeypatch, deny=True)
+    g = gallery.Gallery(ctx.store, lambda: None, True)
+    assert [r for _, r in ask(g, ctx, 3, 0.05)] == ["asked", "not now", "asked"] and len(ctx.calls) == 2
+    # asked for in an earlier run and never arrived: not asked again (R3)
+    ctx = photo_ctx(tmp_path / "gone", monkeypatch)
+    ctx.store.ledger_add("data/record/ai_image/7.jpg")
+    assert ask(gallery.Gallery(ctx.store, lambda: None, True), ctx) == [(None, "gone")] and not ctx.calls
+
+
+def test_ask_photo_waits_for_a_late_upload(tmp_path, monkeypatch):
+    monkeypatch.setattr(photos, "ANSWER_WITHIN", 0.03)
+    monkeypatch.setattr(gallery, "ANSWER_WITHIN", 1.0)
+    ctx = photo_ctx(tmp_path, monkeypatch, upload=False)
+    ctx.store.ledger_has = lambda name: bool(ctx.calls)
+    g = gallery.Gallery(ctx.store, lambda: None, True)
+    assert [r for _, r in ask(g, ctx, 2, 0.15)] == ["asked", "asked"]  # timed out, but it can still come
+    monkeypatch.setattr(gallery, "LATE", 0.0)
+    assert [r for _, r in ask(g, ctx)] == ["gone"] and len(ctx.calls) == 1

@@ -40,6 +40,7 @@ TICK = 10.0  # inferred: seconds between state checks
 SETTLE = 60.0  # inferred: the robot must stay finished on the dock this long, so the last map frame is in
 CAP = 30  # photos fetched per pass at most
 PAUSE = 1.0  # s between two fresh requests, so a pass stays far below the global command cap (20 per 10 s)
+WAIT = 45.0  # s a fresh request waits for its upload [observed, r9419h fw 4.3.9: ~13-20 s, past the cloud call's 12 s]
 BACKOFF = 6 * 3600.0  # s without a fresh request after one that brought no photo (unless it arrives late)
 EVENTS_MAX = CAP  # pending HA events kept while HA's broker is away
 MEDIA = "/media"  # the add-on's media:rw map
@@ -253,7 +254,7 @@ class PhotoExport:
                     await asyncio.sleep(PAUSE)
                 tried, fresh = tried + 1, True
                 try:
-                    data = await photos.get(file)
+                    data = await photos.get(file, wait=WAIT)
                 except RateLimited:
                     log.info("photo export: command cap reached; the rest waits for the next pass")
                     self._pending = True

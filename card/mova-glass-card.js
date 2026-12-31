@@ -1,5 +1,5 @@
 // mova-glass-card: Home Assistant card for the MOVA V50 Ultra (mova-local add-on). One file, no dependency.
-const VERSION = "0.1.33";
+const VERSION = "0.1.34";
 
 const STYLE = `
 :host{display:block;height:100%}
@@ -344,6 +344,30 @@ svg.g{width:20px;height:20px;flex:none;fill:currentColor}
 .pfoot span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pfoot b{color:var(--label);font-weight:650}
 .pfoot .hist{flex:none;max-width:45%;field-sizing:content;font:inherit;color:var(--label);background:transparent;border:0;cursor:pointer}
+/* what a clean found: layers, pins, the sheet of one object */
+.laypop{position:absolute;display:none;flex-direction:column;gap:2px;padding:8px;border-radius:24px;z-index:5;width:236px}
+.laypop.on{display:flex}
+.maptools .rbtn[hidden]{display:none}
+.laypop button{display:flex;align-items:center;gap:10px;height:44px;padding:0 10px;border-radius:14px;font-size:14px;font-weight:600;color:var(--label);text-align:left}
+.laypop button small{margin-left:auto;font-size:12.5px;font-weight:500;color:var(--label2);white-space:nowrap}
+.laypop button i{width:12px;height:12px;border-radius:50%;flex:none;border:2px solid currentColor;opacity:.55}
+.laypop button[aria-pressed="true"] i{background:var(--accent);border-color:var(--accent);opacity:1}
+.laypop button:disabled{opacity:.45}
+.laypop .key{display:flex;gap:10px;flex-wrap:wrap;padding:4px 10px 6px;font-size:12px;font-weight:600;color:var(--label2)}
+.laypop .key span::before{content:"";display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:5px;vertical-align:middle;background:var(--c)}
+.find{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);display:none;gap:14px;align-items:center;padding:10px;border-radius:24px;z-index:6;width:min(430px,calc(100% - 12px));box-sizing:border-box;color:var(--co-label)}
+.find.on{display:flex}
+.find::before{background:linear-gradient(var(--co-fill),var(--co-fill))!important;-webkit-backdrop-filter:blur(30px) saturate(1.8)!important;backdrop-filter:blur(30px) saturate(1.8)!important}
+.find .ph{flex:none;width:168px;aspect-ratio:4/3;border-radius:16px;overflow:hidden;display:grid;place-items:center;text-align:center;font-size:12.5px;font-weight:500;color:var(--co-label2);background:rgba(118,118,128,.22);padding:0}
+.find .ph img{width:100%;height:100%;object-fit:cover;display:block}
+.find .fd{min-width:0;flex:1}
+.find .fd b{display:block;font-size:16px;font-weight:700}
+.find .fd small{display:block;margin-top:2px;font-size:13px;font-weight:500;color:var(--co-label2)}
+.find .nav span{white-space:nowrap}.find.up{bottom:auto;top:6px}.phone .find .ph{width:132px}
+.find .nav{display:flex;align-items:center;gap:2px;margin:6px 0 0 -10px;font-size:13px;font-weight:600;color:var(--co-label2)}
+.find .nav button,.find .x{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;flex:none;color:var(--co-label2);font-size:22px}
+.find .x{align-self:flex-start}
+.find.big{flex-direction:column;align-items:stretch}.find.big .ph{width:100%}.find.big .x{position:absolute;right:12px;top:12px;background:rgba(0,0,0,.45);color:#fff}
 .setup{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:30px;font-size:15px;line-height:1.5;color:var(--label2)}
 .setup b{color:var(--label)}
 
@@ -408,6 +432,9 @@ svg.g{width:20px;height:20px;flex:none;fill:currentColor}
 .nrow{display:flex;align-items:center;gap:14px;min-height:60px;border-radius:30px;padding:8px 20px}
 .nrow .dot{width:10px;height:10px;border-radius:50%;flex:none;background:currentColor}
 .nrow div{flex:1;min-width:0}
+.nrst{flex:none;min-height:44px;padding:0 16px;margin-right:-10px;border:0;border-radius:22px;background:var(--fill);color:inherit;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.nrst.arm{background:#C62828;color:#fff}
+.nrst.send{opacity:.6}
 .nrow b{display:block;font-size:16px;font-weight:700}
 .nrow select{flex:none;max-width:55%;min-height:44px;font:inherit;font-size:16px;font-weight:600;color:var(--label);background:transparent;border:0;cursor:pointer;text-align:right;text-align-last:right}
 .nrow select option{color:#000;background:#fff}
@@ -610,6 +637,7 @@ const ICON = {
   heart: '<path d="M12 21.2c-.3 0-.6-.1-.8-.3C5.6 16.2 2 12.9 2 8.6A5.3 5.3 0 0 1 7.3 3.3c1.9 0 3.6 1 4.7 2.5a5.7 5.7 0 0 1 4.7-2.5A5.3 5.3 0 0 1 22 8.6c0 4.3-3.6 7.6-9.2 12.3-.2.2-.5.3-.8.3z"/>',
   spark: '<path d="M10 2.5c.3 0 .5.2.6.5l1.1 3.6a5 5 0 0 0 3.3 3.3l3.6 1.1c.6.2.6 1 0 1.2L15 13.3a5 5 0 0 0-3.3 3.3l-1.1 3.6c-.2.6-1 .6-1.2 0l-1.1-3.6a5 5 0 0 0-3.3-3.3L1.4 12.2c-.6-.2-.6-1 0-1.2L5 9.9a5 5 0 0 0 3.3-3.3L9.4 3c.1-.3.3-.5.6-.5zM18.6 1.2c.2 0 .3.1.4.3l.5 1.6a2 2 0 0 0 1.3 1.3l1.6.5c.4.1.4.6 0 .7l-1.6.5a2 2 0 0 0-1.3 1.3l-.5 1.6c-.1.4-.6.4-.7 0l-.5-1.6a2 2 0 0 0-1.3-1.3l-1.6-.5c-.4-.1-.4-.6 0-.7l1.6-.5a2 2 0 0 0 1.3-1.3l.5-1.6c0-.2.2-.3.3-.3z"/>',
   moon: '<path d="M12.6 2.2A7.8 7.8 0 1 0 17.8 13 6.4 6.4 0 0 1 12.6 2.2z"/>',
+  layers: '<path d="M10 2.6 2.8 6.5 10 10.4l7.2-3.9z"/><path d="m3 10 7 3.8 7-3.8M3 13.4l7 3.8 7-3.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
   zone: '<path d="M3 6.2V4.6C3 3.7 3.7 3 4.6 3h1.6M13.8 3h1.6c.9 0 1.6.7 1.6 1.6v1.6M17 13.8v1.6c0 .9-.7 1.6-1.6 1.6h-1.6M6.2 17H4.6c-.9 0-1.6-.7-1.6-1.6v-1.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><rect x="7" y="7" width="6" height="6" rx="1.3"/>',
   pin: '<path d="M10 1.6a6.2 6.2 0 0 1 6.2 6.2c0 4.3-4.6 8.6-5.5 9.6a.9.9 0 0 1-1.4 0c-.9-1-5.5-5.3-5.5-9.6A6.2 6.2 0 0 1 10 1.6zm0 3.9a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6z" fill-rule="evenodd"/>',
   vol: '<path d="M9.3 3.3c.6-.5 1.5-.1 1.5.7v12c0 .8-.9 1.2-1.5.7L5.6 13.6H3.4c-.8 0-1.4-.6-1.4-1.4V7.8c0-.8.6-1.4 1.4-1.4h2.2z"/><path d="M13.4 6.6a4.6 4.6 0 0 1 0 6.8M15.6 4.4a7.8 7.8 0 0 1 0 11.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
@@ -646,6 +674,15 @@ const nice = (n) => (n ? n.charAt(0) + n.slice(1).toLowerCase() : "");
 // mop washing rows on the Care pane: [entity suffix, domain, label]. A row shows only while its entity is available
 const WASH = [["self_clean_enabled", "switch", "Wash mops automatically"], ["self_clean_frequency", "select", "How often"],
   ["self_clean_area", "number", "Wash after"], ["self_clean_time", "number", "Wash after"]];
+// what the robot recognises: the vendor app's groups and names; 166 and 207 the app does not name [observed: photos, r9419h]
+const FOUND_N = { 128: "Base", 129: "Scale", 130: "Thread", 131: "Cable", 132: "Toy", 133: "Shoes", 134: "Socks", 135: "Pet waste", 136: "Bin", 137: "Fabric", 138: "Power strip", 139: "Stain", 142: "Object", 158: "Pet", 163: "Cleaning tool", 166: "Bowl", 169: "Stain", 200: "Blocked area", 201: "Furniture it can get stuck on", 202: "Stain it could not clean", 204: "Furniture leg", 205: "Large particles", 206: "Dried stain", 207: "Pet bed", 209: "Food bowl", 210: "Pet bed", 214: "Stain, cleaned", 215: "Stain, skipped", 216: "Dried stain, cleaned", 217: "Large particles, cleaned", 225: "Hair", 226: "Paper", 228: "Hair, cleaned" };
+const MISS_N = { virtual_wall: "Behind a virtual wall", door_or_threshold: "Closed door or threshold", obstacle: "Blocked by an object", low_obstacle: "Blocked by a low object", carpet: "Carpet in the way", too_low: "Too low to get under", step_too_high: "Step too high", threshold_failed: "Could not cross the threshold" };
+const foundGroup = (t) => (t === 200 ? "miss" : t === 158 ? "pet" : [166, 207, 209, 210].includes(t) ? "petx" : [135, 139, 169, 202, 205, 206, 214, 215, 216, 217, 225, 228].includes(t) ? "dirt" : "obj");
+const foundName = (f) => (f.miss ? `Missed: ${MISS_N[f.miss] || "not reached"}` : FOUND_N[f.type] || "Object");
+const FOUND_C = { pet: "#BF5AF2", petx: "#BF5AF2", dirt: "#C77700", obj: "#0A84FF", miss: "#FF453A" };
+const PAW = '<circle cx="5" cy="9" r="2"/><circle cx="8.4" cy="5.4" r="2"/><circle cx="12.4" cy="5.6" r="2"/><circle cx="15.4" cy="9.4" r="2"/><path d="M10.2 9.4c2.6 0 5 3 5 5.200 0 1.500-1.200 2.200-2.500 2-1-.1-1.600-.500-2.500-.500s-1.500.400-2.500.500c-1.300.200-2.500-.500-2.500-2 0-2.200 2.400-5.200 5-5.200z"/>';
+const FOUND_I = { pet: PAW, petx: '<path d="M3 9h14l-1.600 6.200a1.500 1.500 0 0 1-1.400 1H6a1.500 1.500 0 0 1-1.400-1z"/>', dirt: '<path d="M10 3c2.600 3.300 4.600 5.800 4.600 8.400a4.600 4.600 0 0 1-9.200 0C5.400 8.800 7.400 6.300 10 3z"/>', obj: '<circle cx="10" cy="10" r="3.600"/>', miss: '<path d="M8.700 3.500h2.600l-.4 8h-1.800z"/><circle cx="10" cy="14.800" r="1.500"/>' };
+const SUCK_N = ["Quiet", "Standard", "Strong", "Max"], SUCK_C = ["#64D2FF", "#30D158", "#FF9F0A", "#FF375F"];
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 // ---------- cleaning schedules (8.2, docs/EXTRAS.md §3.4-3.8) ----------
@@ -1230,9 +1267,12 @@ const HTML = `
         </div>
         <div class="maptools">
           <button class="lg round rbtn" data-act="zone" aria-label="Zone clean: draw a rectangle on the plan" aria-pressed="false">${svg("zone")}</button>
+          <button class="lg round rbtn" data-act="layers" aria-label="Map layers" aria-expanded="false" hidden>${svg("layers")}</button>
           <button class="lg round rbtn" data-act="locate" data-pk="locate" aria-label="Locate robot">${svg("pin")}</button>
           <button class="lg round rbtn" data-act="vol" aria-label="Robot volume" aria-expanded="false">${svg("vol")}</button>
         </div>
+        <div class="lg laypop" role="group" aria-label="Map layers"></div>
+        <div class="lg find" role="dialog" aria-label="Found by the robot"></div>
         <div class="lg floors" role="group" aria-label="Floor"></div>
         <div class="lg volpop" role="dialog" aria-label="Robot volume"><span>Volume</span><input type="range" min="0" max="100" step="1" aria-label="Robot volume"><b></b></div>
         <div class="lg banner" role="status">Plan out of date<span class="more">: export it again</span></div>
@@ -1325,7 +1365,7 @@ class MovaGlassCard extends HTMLElement {
     };
     Object.keys(TANKS).forEach((k) => { if (k !== "mop_pad") this._e[k] = id("sensor", k); });
     WASH.forEach(([k, d]) => { this._e[k] = id(d, k); });
-    CARE.forEach(([k]) => { this._e[k] = id("sensor", `${k}_left`); this._e[k + "_h"] = id("sensor", `${k}_time_left`); });
+    CARE.forEach(([k]) => { this._e[k + "_rst"] = id("button", `reset_${k.replace("_dirty", "")}`); this._e[k] = id("sensor", `${k}_left`); this._e[k + "_h"] = id("sensor", `${k}_time_left`); });
     // every floor the card has a plan of, the plan: one first, then those _loadFloors() adds; _M is the floor on screen, _robM() the one the robot is on
     const own = buildModel(config), more = (Array.isArray(config.floors) ? config.floors : []).filter((f) => f && f.plan).map((f) => ({ M: buildModel(f), name: f.name, cfg: f }));
     this._F = own ? [{ M: own, name: config.floor_name, cfg: config }, ...more].filter((f) => f.M).map((f) => ({ M: f.M, name: f.name || `Map ${f.M.map_id}`, gen: !f.name, cfg: f.cfg })) : []; // gen: the robot's own name for it is better
@@ -1689,12 +1729,17 @@ class MovaGlassCard extends HTMLElement {
       case "home": this.call("home", "vacuum", "return_to_base", {}, vac); break;
       case "locate": this.call("locate", "vacuum", "locate", {}, vac); break;
       case "mode": if (b.dataset.o !== this._modeKey()) this.call("mode:" + b.dataset.o, "select", "select_option", { option: b.dataset.o }, { entity_id: E.mode }); break;
+      case "creset": this._careReset(b.dataset.k); break;
       case "wash": this.call("wash", "button", "press", {}, { entity_id: E.btnWash }); break;
       case "dry": this.call("dry", "button", "press", {}, { entity_id: E.btnDry }); break;
       case "empty": this.call("empty", "button", "press", {}, { entity_id: E.btnEmpty }); break;
       case "dnd": if (this.ok("dnd")) this.call("dnd", "switch", this.sv("dnd") === "on" ? "turn_off" : "turn_on", {}, { entity_id: E.dnd }); break;
       case "vol": { const p = this.$(".volpop"), open = !p.classList.contains("on"); p.classList.toggle("on", open); b.setAttribute("aria-expanded", open); this._update(true); break; }
       case "zone": this._zoneMode(!this._zoning); break;
+      case "layers": { const p = this.$(".laypop"), open = !p.classList.contains("on"); p.classList.toggle("on", open); b.setAttribute("aria-expanded", open); this._layMenu(); this._placeTools(); break; }
+      case "layer": { const L = this._lay, k = b.dataset.k; L[k] = !L[k]; try { localStorage.setItem("mova-glass-layers", JSON.stringify(L)); } catch (e) { /* private mode */ } if (!L.found) this._find(null); this._layMenu(); this._update(true); break; }
+      case "find": this._find(b.dataset.i === "" ? null : +b.dataset.i); break;
+      case "findbig": this.$(".find").classList.toggle("big"); break;
       case "unsel": this._sel = []; this._zone = null; this._update(true); break;
       case "floor": this._goFloor(b.dataset.id); break;
       case "clean":
@@ -1738,6 +1783,8 @@ class MovaGlassCard extends HTMLElement {
       const moved = Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1]);
       if (this._zoning) { if (moved < 8) this._zone = null; this._update(true); return; }
       if (moved > 10) return;
+      const pin = this._pinAt(...d.b); if (pin != null) { this._find(pin); return; }
+      if (this._fi != null) this._find(null);
       if (this._away) return; // room ids repeat between floors: a tap here would clean another room
       const [x, y] = this._PW(...d.b), room = this._M.rooms.find((r) => r.id > 0 && inPoly(x, y, r.poly)); // 0: floor that is in no room yet
       if (!room) { this._sel = []; } else { const i = this._sel.indexOf(room.id); i >= 0 ? this._sel.splice(i, 1) : this._sel.push(room.id); }
@@ -1852,14 +1899,14 @@ class MovaGlassCard extends HTMLElement {
     const lp = this.attr("map", "live_path");
     if (lp && typeof lp === "object" && Array.isArray(lp.points)) this._feedPath(lp);
     else if (cleaning && this._lpRest !== false && Date.now() - (this._pullT || 0) > 15000) this._pull(); // no attribute (no saved map yet): ask the route now and then
-    this._histMenu(cleaning); this._floorBar(cleaning);
+    this._histMenu(cleaning); this._floorBar(cleaning); this._pullClean(cleaning);
     this._wasCleaning = cleaning;
     if (cleaning && mp.pos) { // the fallback trail, typed by what the robot does now
       const st = this.sv("state"), K = st === "mopping" ? "M" : st === "sweeping_and_mopping" ? "W" : "S", l = this._trail[this._trail.length - 1];
       if (!l || l[0] !== +mp.pos.x || l[1] !== +mp.pos.y) this._trail.push(K !== this._trailK || !l ? [+mp.pos.x, +mp.pos.y, K] : [+mp.pos.x, +mp.pos.y]);
       this._trailK = K;
     }
-    this._overlay(ph, mp, docked);
+    this._overlay(ph, mp, docked); this._layMenu();
     const f1 = this.$(".pfoot .f1"), f2 = this.$(".pfoot .f2");
     const rid = this.attr("room", "room_id");
     if (cleaning) {
@@ -1919,7 +1966,7 @@ class MovaGlassCard extends HTMLElement {
     // done rooms: a faint clean sheen
     fx.innerHTML = `<defs><linearGradient id="sheen" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset=".42" stop-color="#fff" stop-opacity=".05"/><stop offset=".5" stop-color="#fff" stop-opacity=".2"/><stop offset=".58" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#fff" stop-opacity=".12"/></linearGradient></defs>`
       + M.rooms.filter((r) => mp.done.includes(r.id)).map((r) => `<path d="${this._P(r.poly)}" fill="url(#sheen)"/>`).join("")
-      + this._zonesSvg(PS) + (this._off ? "" : this._pathSvg(PS));
+      + this._zonesSvg(PS) + (this._off ? "" : this._dirtSvg(PS) + (this._lay.path ? this._pathSvg(PS) : "") + this._suckSvg(PS) + this._pinsSvg(PS));
     sels.innerHTML = (cur != null && M.rooms.some((r) => r.id === cur) ? `<path class="cur" d="${this._P(M.rooms.find((r) => r.id === cur).poly)}"/>` : "")
       + this._sel.map((id) => M.rooms.find((r) => r.id === id)).filter(Boolean).map((r) => `<path class="sel" d="${this._P(r.poly)}"/>`).join("");
     // robot out of the dock: blue dot with its heading
@@ -2017,6 +2064,12 @@ class MovaGlassCard extends HTMLElement {
     let left, top;
     if (c) { left = pl + c[0]; top = pt + c[1]; } else { left = wrap.clientWidth - w; top = pt; }
     mt.style.left = Math.round(left) + "px"; mt.style.top = Math.round(top) + "px";
+    const lp = this.$(".laypop"), lb2 = this.$('[data-act="layers"]');
+    if (lp.classList.contains("on")) {
+      lp.style.top = Math.round(Math.max(0, Math.min(wrap.clientHeight - lp.offsetHeight, top + lb2.offsetTop + lb2.offsetHeight / 2 - lp.offsetHeight / 2))) + "px";
+      lp.style.left = Math.round(left > wrap.clientWidth / 2 ? left - 246 : left + w + 10) + "px";
+      if (this._cover) { lp.style.left = wrap.clientWidth - 240 + "px"; lp.style.top = Math.round(top - lp.offsetHeight - 10) + "px"; }
+    }
     const vp = this.$(".volpop"), vb = this.$('[data-act="vol"]');
     vp.style.top = Math.round(top + vb.offsetTop + vb.offsetHeight / 2 - 28) + "px";
     vp.style.left = Math.round(left > wrap.clientWidth / 2 ? left - 270 : left + w + 10) + "px";
@@ -2125,7 +2178,7 @@ class MovaGlassCard extends HTMLElement {
     if (!P || P.id !== a.id) { P = this._lp = { id: a.id, n: from, pts: [] }; P.need = true; }
     else if (from > P.n) P.need = true; // points missed while the card was closed or asleep: fetch the whole path
     this._addPts(P, a.points.slice(Math.max(0, P.n - from)), from > P.n);
-    P.n = Math.max(P.n, +a.n); P.k = +a.k || 1; P.obs = Array.isArray(a.obstacles) ? a.obstacles : [];
+    P.n = Math.max(P.n, +a.n); P.k = +a.k || 1; P.obs = Array.isArray(a.obstacles) ? a.obstacles : []; if (Array.isArray(a.suction)) P.suc = a.suction;
     if (P.pts.length > 10000) P.pts.splice(0, P.pts.length - 9000); // the add-on keeps 8000
     if (P.need) this._pull();
   }
@@ -2148,13 +2201,13 @@ class MovaGlassCard extends HTMLElement {
     this._pullFail = 0; this._lpRest = true; this._tracks = Array.isArray(b.tracks) ? b.tracks.map(Number).filter(Number.isFinite) : [];
     if (Array.isArray(b.saved_maps) && !this._flKey) this._saved = b.saved_maps.map(String);
     this._tmap = new Map(Array.isArray(b.track_maps) && Array.isArray(b.tracks) ? b.tracks.map((t, i) => [+t, b.track_maps[i]]) : []); // the map of each past clean (an older add-on: unknown)
-    const Q = { id: b.id, n: +b.from, pts: [], k: +b.k || 1, obs: Array.isArray(b.obstacles) ? b.obstacles : [] };
+    const Q = { id: b.id, n: +b.from, pts: [], k: +b.k || 1, obs: Array.isArray(b.obstacles) ? b.obstacles : [], suc: Array.isArray(b.suction) ? b.suction : null };
     this._addPts(Q, b.points, true); Q.n = +b.n;
     if (P && P.id === Q.id && P.n > Q.n) Q.pts.push(...P.pts.slice(-(P.n - Q.n))), Q.n = P.n; // pushed while this was on its way
     this._lp = Q; this._update();
   }
   async _pickTrack(v) {
-    this._hsel = v || null; this._fl = null; this._ht = null;
+    this._hsel = v || null; this._fl = null; this._ht = null; this._cd = null; this._cdT = 0; this._find(null);
     if (v) {
       const r = await this._rest("mova_map_path", { track: +v }), b = r.body;
       if (this._hsel !== v) return;
@@ -2227,7 +2280,7 @@ class MovaGlassCard extends HTMLElement {
     // the robot moves is travel, which the robot does not report and the card does not draw [observed, MOVA S70]
     const T = this._ht || (this._lp ? (this._lp.pts.length > 1 ? this._lp : null) : this._trail.length > 1 ? { pts: this._trail, k: 1 } : null);
     if (!T) return "";
-    const lastPt = T.pts[T.pts.length - 1], key = [this._M.uid, T === this._ht ? "h" : T === this._lp ? T.id : "t", T.pts.length, lastPt, T.pts[0], T.k, JSON.stringify(T.obs || []), PS, this._ROT, this._day].join("|");
+    const lastPt = T.pts[T.pts.length - 1], key = [this._M.uid, T === this._ht ? "h" : T === this._lp ? T.id : "t", T.pts.length, lastPt, T.pts[0], T.k, JSON.stringify(T.obs || []), !!this._cd, PS, this._ROT, this._day].join("|");
     if (key === this._pKey) return this._pSvg; // rebuilt only when the path, its scale or the layout changed
     this._pKey = key;
     const k = T.k || 1, xy = (p) => this._SP(p[0] * k, p[1] * k).map((v) => v.toFixed(1)).join(",");
@@ -2251,8 +2304,135 @@ class MovaGlassCard extends HTMLElement {
     return (this._pSvg = draw(B[0], .7) // an earlier pass of the job (the sweep before the mop pass)
       + (moves ? `<path d="${moves}" ${cap} stroke="#fff" stroke-opacity=".4" stroke-width="1" stroke-dasharray="2 4"/>` : "")
       + draw(B[1], 1)
-      + (T.obs || []).filter((o) => Array.isArray(o) && Number.isFinite(+o[0]) && Number.isFinite(+o[1])).map((o) => { const [x, y] = this._SP(+o[0], +o[1]), c = `cx="${x.toFixed(1)}" cy="${y.toFixed(1)}"`; return `<g style="filter:drop-shadow(0 1px 2px rgba(0,0,0,.4))"><title>Obstacle</title><circle ${c} r="${r.toFixed(1)}" fill="#0A84FF" stroke="#fff" stroke-width="1.5"/><circle ${c} r="${(r * .35).toFixed(1)}" fill="#fff"/></g>`; }).join(""));
+      + (this._cd ? [] : T.obs || []).filter((o) => Array.isArray(o) && Number.isFinite(+o[0]) && Number.isFinite(+o[1])).map((o) => { const [x, y] = this._SP(+o[0], +o[1]), c = `cx="${x.toFixed(1)}" cy="${y.toFixed(1)}"`; return `<g style="filter:drop-shadow(0 1px 2px rgba(0,0,0,.4))"><title>Obstacle</title><circle ${c} r="${r.toFixed(1)}" fill="#0A84FF" stroke="#fff" stroke-width="1.5"/><circle ${c} r="${(r * .35).toFixed(1)}" fill="#fff"/></g>`; }).join(""));
   }
+  // ---------- what a clean found: rest_command.mova_map_clean (GET /api/map/clean) and mova_map_clean_photo ----------
+  // Objects with their photo, spots it could not reach, the dirt map, and the suction along the path. Without the
+  // rest_command (an older add-on or package) none of this shows and the plain obstacle dots stay.
+  get _lay() {
+    if (!this._layV) { let v = null; try { v = JSON.parse(localStorage.getItem("mova-glass-layers")); } catch (e) { /* none */ } this._layV = { path: true, found: true, dirt: false, suck: false, ...(v && typeof v === "object" ? v : {}) }; }
+    return this._layV;
+  }
+  async _pullClean(cleaning) { // a past clean once; the live map when its obstacles change, 15 s apart at most
+    const sel = this._hsel, trk = sel || (!cleaning && this._tracks && this._tracks[0]) || ""; // docked: the newest record, which has the dirt map and the missed spots
+    if (!sel && !cleaning && this._lpRest !== false && !this._tracks) return; // the list is on its way
+    const key = trk ? String(trk) : "live" + JSON.stringify((this._lp && this._lp.obs) || []);
+    if (this._cdFor !== (trk || "live")) { this._cdFor = trk || "live"; this._cdT = 0; this._cdFail = 0; }
+    if (this._cdNo || this._cdBusy || (this._cd && this._cdKey === key && !(cleaning && Date.now() - this._cdT > 60000)) || Date.now() - (this._cdT || 0) < 15000 * 2 ** Math.min(this._cdFail || 0, 5)) return;
+    this._cdBusy = true; this._cdT = Date.now();
+    const r = await this._rest("mova_map_clean", trk ? { track: +trk } : {}), b = r.body;
+    this._cdBusy = false;
+    if (r.missing) { this._cdNo = true; return; }
+    if (sel !== this._hsel) { this._cdT = 0; return; }
+    if (!r.ok || !Array.isArray(b.found)) { this._cdFail = (this._cdFail || 0) + 1; return; }
+    const cur = this._fi != null ? this._finds()[this._fi] : null;
+    this._cdFail = 0; this._cdKey = key;
+    // made on another map the robot has now (another floor): nothing of it has a place on this plan. An id it no longer has says nothing
+    const ids = [b.map_id != null ? b.map_id : this.attr("map", "map_id"), this._M && this._M.map_id].map(String), now = (b.saved_maps || []).map(String);
+    if (ids[0] !== ids[1] && ids.every((id) => now.includes(id))) Object.assign(b, { found: [], missed: [], dirt: null, rooms: [], suction: null });
+    this._cd = { trk, found: b.found, missed: Array.isArray(b.missed) ? b.missed : [], dirt: b.dirt, rooms: Array.isArray(b.rooms) ? b.rooms : [], suction: b.suction };
+    if (cur) { const i = this._finds().findIndex((f) => (cur.id ? f.id === cur.id : f.x === cur.x && f.y === cur.y && f.type === cur.type)); if (i < 0) this._find(null); else this._fi = i; } // the open sheet stays, its photo may be on the way
+    this._update(true);
+  }
+  // pins in one list: objects first, then missed spots with a place of their own or, without one, their room's label
+  _finds() {
+    const D = this._cd, M = this._M; if (!D || !M) return [];
+    const at = (m) => { if (m.x != null) return [m.x, m.y]; const r = M.rooms.find((q) => q.id === m.room); return r ? [r.lx, r.ly - 350] : null; };
+    return [...D.found, ...D.missed.map((m) => { const p = at(m); return p && { miss: m.reason, room: m.room, x: p[0], y: p[1] }; }).filter(Boolean)];
+  }
+  _pinAt(px, py) {
+    if (this._off || !this._cd || !this._lay.found || !this._PS) return null;
+    let best = null, d = 24;
+    this._finds().forEach((f, i) => { const [x, y] = this._SP(f.x, f.y), h = Math.hypot(x - px, y - py); if (h < d) { d = h; best = i; } });
+    return best;
+  }
+  _pinsSvg(PS) {
+    if (!this._cd || !this._lay.found) return "";
+    const r = Math.min(15, Math.max(8, 110 * PS));
+    return this._finds().map((f, i) => {
+      const [x, y] = this._SP(f.x, f.y).map((v) => +v.toFixed(1)), R = i === this._fi ? r * 1.35 : r, g = f.miss ? "miss" : foundGroup(f.type);
+      const fill = f.ignore === 1 ? "#8e8e93" : FOUND_C[g], pic = f.photo ? `<circle cx="${(x + R * .75).toFixed(1)}" cy="${(y - R * .75).toFixed(1)}" r="${(R * .34).toFixed(1)}" fill="#fff" stroke="${fill}" stroke-width="1"/>` : "";
+      return `<g class="pin" data-i="${i}" style="filter:drop-shadow(0 1px 2px rgba(0,0,0,.4))"><title>${esc(foundName(f))}</title><circle cx="${x}" cy="${y}" r="${R.toFixed(1)}" fill="${fill}" stroke="#fff" stroke-width="1.5"/>`
+        + `<g transform="translate(${(x - R * .62).toFixed(1)} ${(y - R * .62).toFixed(1)}) scale(${(R * 1.24 / 20).toFixed(3)})" fill="#fff">${FOUND_I[g]}</g>${pic}</g>`;
+    }).join("");
+  }
+  _dirtSvg(PS) {
+    const D = this._cd && this._lay.dirt && this._cd.dirt; if (!D || !Array.isArray(D.runs)) return "";
+    if (this._dKey === D && this._dPS === PS + "|" + this._ROT + this._day) return this._dSvg;
+    const box = ([row, a, e]) => { const p = this._SP(D.x + a * D.grid, D.y + row * D.grid), q = this._SP(D.x + e * D.grid, D.y + (row + 1) * D.grid); return `M${p[0].toFixed(1)},${p[1].toFixed(1)}H${q[0].toFixed(1)}V${q[1].toFixed(1)}H${p[0].toFixed(1)}Z`; };
+    const d = [1, 2].map((v) => D.runs.filter((r) => r[3] === v).map(box).join(""));
+    this._dKey = D; this._dPS = PS + "|" + this._ROT + this._day;
+    return (this._dSvg = (d[0] ? `<path d="${d[0]}" fill="#30D158" fill-opacity="${this._day ? ".16" : ".12"}"/>` : "") + (d[1] ? `<path d="${d[1]}" fill="#FF9F0A" fill-opacity=".62"><title>Dirtier floor</title></path>` : ""));
+  }
+  // the path split where the suction changed: recorded by the add-on, so only for cleans it saw
+  _sucks() {
+    const k = this._ht ? this._ht.k : this._lp ? this._lp.k : 1;
+    if (this._ht) return this._cd && Array.isArray(this._cd.suction) ? { k, p: this._cd.suction } : null;
+    const L = this._lp; if (!L || !Array.isArray(L.suc) || !L.suc.length) return null;
+    const off = L.n - L.pts.length, m = [...L.suc.map(([i, v]) => [Math.max(0, i - off), v]), [L.pts.length, 0]];
+    return { k, p: m.slice(0, -1).map(([i, v], j) => [v, L.pts.slice(Math.max(0, i - (L.pts[i] && L.pts[i].length < 3 ? 1 : 0)), m[j + 1][0])]) };
+  }
+  _suckSvg(PS) {
+    if (!this._lay.suck) return "";
+    const S = this._sucks();
+    if (S) return S.p.map(([v, pts]) => {
+      let d = "", kind = "S"; pts.forEach((p, i) => { if (p.length >= 3) kind = p[2].toUpperCase(); if (kind !== "M") d += (i === 0 || p.length >= 3 || !d ? "M" : "L") + this._SP(p[0] * S.k, p[1] * S.k).map((q) => q.toFixed(1)).join(","); });
+      return d ? `<path d="${d}" fill="none" stroke="${SUCK_C[v] || "#8e8e93"}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".95"/>` : "";
+    }).join("");
+    return (this._cd ? this._cd.rooms : []).map((q) => { const r = this._M.rooms.find((m) => m.id === q.id); return r ? `<path d="${this._P(r.poly)}" fill="${SUCK_C[q.suction] || "#8e8e93"}" fill-opacity=".34"/>` : ""; }).join("");
+  }
+  _layMenu() {
+    const b = this.$('[data-act="layers"]'), D = this._cd; if (!b) return;
+    if (b.hidden !== !D) { b.hidden = !D; if (!D) this.$(".laypop").classList.remove("on"); }
+    if (!D) return;
+    const photos = D.found.filter((f) => f.photo).length, S = this._sucks(), L = this._lay, n = D.found.length + D.missed.length;
+    const dirty = D.dirt && D.dirt.runs ? D.dirt.runs.filter((r) => r[3] === 2).reduce((a, r) => a + r[2] - r[1], 0) * (D.dirt.grid / 1000) ** 2 : 0;
+    const row = (k, name, info, on = true) => `<button data-act="layer" data-k="${k}" aria-pressed="${String(!!L[k])}"${on ? "" : " disabled"}><i></i>${name}<small>${info}</small></button>`;
+    const h = row("path", "Path", "") + row("found", "Found", n ? `${n}${photos ? `, ${photos} with photo` : ""}` : "nothing", n > 0)
+      + row("dirt", "Dirt", D.dirt ? (dirty ? `${dirty.toFixed(1)} m² dirtier` : "evenly clean") : D.trk ? "not recorded" : "after the clean", !!D.dirt)
+      + row("suck", "Suction", S ? "along the path" : D.rooms.length ? "room settings" : "not recorded", !!(S || D.rooms.length))
+      + (L.suck && (S || D.rooms.length) ? `<div class="key">${SUCK_N.map((t, i) => `<span style="--c:${SUCK_C[i]}">${t}</span>`).join("")}</div>` : "");
+    const p = this.$(".laypop"); if (p.dataset.h !== h) { p.dataset.h = h; p.innerHTML = h; }
+  }
+  _find(i) {
+    const box = this._root && this.$(".find"), F = this._finds(), f = i == null ? null : F[i]; if (!box) return;
+    const was = this._fi; this._fi = f ? i : null;
+    if (!f) { box.classList.remove("on", "big"); if (was != null) this._update(true); return; }
+    this._sel = [];
+    const M = this._M, room = f.miss ? M.rooms.find((r) => r.id === f.room) : M.rooms.find((r) => inPoly(f.x, f.y, r.poly));
+    const line = [room && room.name, f.confidence != null && `${Math.round(f.confidence)}% sure`, f.type != null && !FOUND_N[f.type] && `type ${f.type}`, f.ignore === 1 && "ignored"].filter(Boolean).join(" · ");
+    const nav = F.length > 1 ? `<div class="nav"><button data-act="find" data-i="${(i + F.length - 1) % F.length}" aria-label="Previous">‹</button><span>${i + 1} of ${F.length}</span><button data-act="find" data-i="${(i + 1) % F.length}" aria-label="Next">›</button></div>` : "";
+    box.innerHTML = (f.miss ? "" : `<button class="ph" data-act="findbig" aria-label="Larger photo" disabled>${f.id ? "Loading…" : "No photo"}</button>`)
+      + `<div class="fd"><b>${esc(foundName(f))}</b><small>${esc(line)}</small>${nav}</div><button class="x" data-act="find" data-i="" aria-label="Close">${svg("close")}</button>`;
+    const wrap = this.$(".planwrap"), y = this.$(".plan").offsetTop + this._SP(f.x, f.y)[1]; box.classList.toggle("up", y > wrap.clientHeight * .55); // not over its own pin
+    box.classList.add("on"); if (f.miss || !f.id) box.classList.remove("big");
+    if (f.id) this._findPhoto(f.id);
+    this._update(true);
+  }
+  // a photo the add-on does not have yet is asked of the robot (202 until it is there: 12 to 32 s while it cleans)
+  async _findPhoto(id) {
+    const C = this._phC || (this._phC = new Map()), end = Date.now() + 90000;
+    const open = () => { const f = this._fi == null ? null : this._finds()[this._fi]; return this.isConnected && !!f && f.id === id; }; // by id: the list is new after each refresh
+    const say = (t) => { const ph = this.$(".find .ph"); if (ph && ph.textContent !== t) { ph.textContent = t; ph.disabled = true; } };
+    if (this._phAsk === id) return; // its loop runs already
+    this._phAsk = id;
+    let why = "";
+    while (!C.has(id) && open() && this._phAsk === id) {
+      const trk = this._cd.trk, r = await this._rest("mova_map_clean_photo", { id, ...(trk ? { track: +trk } : {}) });
+      if (r.ok && /^[A-Za-z0-9+/=]+$/.test(r.body.jpg_b64 || "")) { C.set(id, r.body.jpg_b64); if (C.size > 24) C.delete(C.keys().next().value); break; }
+      why = r.body.reason || "";
+      if ((r.status && !["asked", "not now"].includes(why)) || r.missing || Date.now() > end) break; // no status: the phone lost the connection, try again
+      if (open() && this._phAsk === id) say(why === "asked" ? "Fetching it from the robot…" : "Trying again…");
+      await new Promise((ok) => setTimeout(ok, 3000));
+    }
+    if (this._phAsk === id) this._phAsk = null;
+    if (!open()) return;
+    const ph = this.$(".find .ph"), b = C.get(id); if (!ph) return;
+    if (!b) { say(why === "gone" ? "The robot no longer has this photo" : why === "off" ? "Photos are off in the add-on" : why === "asked" ? "Not here yet, tap the pin again" : "Photo not available"); return; }
+    const f = this._finds()[this._fi]; f.photo = true;
+    ph.innerHTML = `<img alt="${esc(foundName(f))}" src="data:image/jpeg;base64,${b}">`; ph.disabled = false; this._update(true);
+  }
+
   // ---------- drive: robot sound, talk, photo (mova-local /api/listen and /api/talk through two rest_commands) ----------
   _note(text, ms = 3000) {
     const n = this._root && this.$(".camn"); if (!n) return;
@@ -2349,8 +2529,27 @@ class MovaGlassCard extends HTMLElement {
   }
 
   // ---------- care + shortcuts ----------
+  // two taps, because a reset cannot be undone; only parts whose reset button is enabled in Home Assistant
+  _rst(k) {
+    const s = this.sv(k + "_rst");
+    if (!this.online || s === undefined || s === "unavailable") return "";
+    return this._pend["rst:" + k] ? "send" : this._arm && this._arm.k === k ? "arm" : "idle";
+  }
+  _careReset(k) {
+    const a = this._arm;
+    if (a && a.k === k) {
+      if (Date.now() - a.t < 500) return; // a double-click is not a confirmation
+      clearTimeout(this._armT); this._arm = null;
+      this.call("rst:" + k, "button", "press", {}, { entity_id: this._e[k + "_rst"] });
+    } else {
+      clearTimeout(this._armT); this._arm = { k, t: Date.now() };
+      this._armT = setTimeout(() => { this._arm = null; this._carePane(); }, 5000);
+    }
+    this._carePane();
+    const b = this.$(`.nrst[data-k="${k}"]`); if (b) b.focus({ preventScroll: true });
+  }
   _carePane() {
-    const rings = CARE.map(([k, n, act]) => ({ k, n, act, v: this.num(k), h: this.num(k + "_h") }));
+    const rings = CARE.map(([k, n, act]) => ({ k, n, act, v: this.num(k), h: this.num(k + "_h"), rst: this._rst(k) }));
     const rk = JSON.stringify(rings);
     if (rk !== this._ringsKey) {
       this._ringsKey = rk;
@@ -2361,7 +2560,7 @@ class MovaGlassCard extends HTMLElement {
       const low = rings.filter((r) => r.v != null).sort((a, b) => a.v - b.v).slice(0, 2);
       const items = (this.attr("maint", "items") || []).map((i) => typeof i === "string" ? i : i && (i.name || i.item)).filter(Boolean);
       this.$(".nlist:not(.washset)").innerHTML = items.map((i) => `<div class="lg panel nrow"><i class="dot" style="background:var(--amber);color:var(--amber)"></i><div class="t"><b>${esc(nice(String(i).replace(/_/g, " ")))}</b><small>Reported by the robot</small></div></div>`).join("")
-        + low.map((r) => { const c = r.v >= 70 ? "var(--green)" : r.v >= 40 ? "#C7D63A" : "var(--amber)"; return `<div class="lg panel nrow"><i class="dot" style="background:${c};color:${c}"></i><div class="t"><b>${r.act}</b><small>${r.n} at ${Math.round(r.v)} %${r.h != null ? ` · about ${Math.round(r.h)} h of use left` : ""}</small></div></div>`; }).join("");
+        + low.map((r) => { const c = r.v >= 70 ? "var(--green)" : r.v >= 40 ? "#C7D63A" : "var(--amber)"; return `<div class="lg panel nrow"><i class="dot" style="background:${c};color:${c}"></i><div class="t"><b>${r.act}</b><small>${r.n} at ${Math.round(r.v)} %${r.h != null ? ` · about ${Math.round(r.h)} h of use left` : ""}</small></div>${r.rst ? `<button class="nrst t ${r.rst}" data-act="creset" data-k="${r.k}" aria-label="${r.rst === "arm" ? "Tap again to reset" : "Reset"}: ${r.n}">${r.rst === "arm" ? "Tap again" : r.rst === "send" ? "Resetting" : "Reset"}</button>` : ""}</div>`; }).join("");
     }
     const tiles = [["clean_water_tank_status", "Clean water"], ["dirty_water_tank_status", "Dirty water"], ["dust_bag_status", "Dust bag"], ["detergent_status", "Detergent"], ["mop_pad", "Mop pads"]]
       .map(([k, n]) => { const [w, look] = this._look(k); return `<div class="lg panel stile ${look === "ok" ? "" : look === "off" ? "off" : "warn"}"><b class="t"><i></i>${esc(w)}</b><span class="t">${n}</span></div>`; }).join("");

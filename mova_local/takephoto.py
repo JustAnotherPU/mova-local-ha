@@ -124,7 +124,7 @@ class TakePhoto:
                 log.warning("take_photo: %s", self.error)
                 return None
             finally:
-                await self.camera.close_viewer()
+                await self.camera.close_viewer(session=session)
             path = _path(result)
             log.info("take_photo answered code %.16r, path %s", _code(result), path or "not seen")
             if _code(result) != 0:

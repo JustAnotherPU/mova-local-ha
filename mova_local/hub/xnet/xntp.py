@@ -258,6 +258,7 @@ class Sender:
         self.acked = set()  # content ids known delivered, while older ones are still in flight
         self.queue = bytearray()
         self.srtt, self.rttvar = 0.3, 0.15
+        self.rtt = None  # the longest round trip measured, s; None before the first
         self.retransmits = 0
 
     def _round(self, now):
@@ -303,6 +304,7 @@ class Sender:
             if 0 < sample < 10:
                 self.rttvar = 0.75 * self.rttvar + 0.25 * abs(self.srtt - sample)
                 self.srtt = 0.875 * self.srtt + 0.125 * sample
+                self.rtt = max(sample, self.rtt or 0.0)
         if sdiff(a["end"], self.confirm) > 0 and sdiff(a["end"], self.pid) <= 0:
             self.confirm = a["end"]
         start, slots = ack_slots(a)

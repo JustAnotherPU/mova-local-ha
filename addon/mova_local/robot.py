@@ -17,7 +17,8 @@ from .tables import PROPERTIES
 
 log = logging.getLogger(__name__)
 
-CALL_TIMEOUT = 8.0  # PROTOCOL §4.3: the reference's own calls
+CALL_TIMEOUT = 20.0  # PROTOCOL §4.3: the reference waits 8 s for its own calls (the integration's relay keeps 15 s)
+# inferred: longer for a weak link [observed, r9419h fw 4.3.9, about -77 dBm: round trips of 1-2.6 s, some loss]
 BLOCK = 12  # PROTOCOL §4.4: get_properties in blocks of at most 12
 POLL_DELAY = 4.0  # PROTOCOL §4.4: first core read about 4 s after connect
 POLL_RETRY = 15.0  # a read that failed is tried again soon, not only at the next safety tick or dev_start:
@@ -249,6 +250,15 @@ class Robot:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
+    async def _get_with_retry(self, pairs):
+        """get_properties for the poll loop, read once more after a timeout: one lost or late reply on a weak link must
+        not fail the whole tick. A second timeout is raised, and POLL_RETRY takes over."""
+        try:
+            return await self.get_properties(pairs)
+        except TimeoutError:
+            log.warning("property read timed out; reading once more")
+            return await self.get_properties(pairs)
+
     async def _poll(self, delay, wake):
         """The one poll loop (ENTITIES §4.1): a full read after connect and after each dev_start, else the safety
         poll (CORE + ENTITY). One read in flight at a time; a failed read is logged and tried again after
@@ -261,12 +271,12 @@ class Robot:
             wake.clear()
             failed = False
             try:
-                items = await self.get_properties(CORE)
+                items = await self._get_with_retry(CORE)
                 if full:
                     log.info("core properties read: %d values", len(items))
-                    await self.get_properties(EXTRA)
+                    await self._get_with_retry(EXTRA)
                 if entity:
-                    await self.get_properties(self.entity_pairs(EXTRA if full else ()))
+                    await self._get_with_retry(self.entity_pairs(EXTRA if full else ()))
                 self.polled = self.polled or full
                 full = False
             except (RobotOffline, RobotError, TimeoutError, Denied) as e:

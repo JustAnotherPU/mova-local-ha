@@ -2,6 +2,21 @@
 
 Earlier versions, from 0.1.6 (public on 5 December 2026), are in the git history.
 
+## 0.3.24
+
+Real-time video that starts slowly or not at all is fixed on the MOVA V50 Ultra. The robot answers a video connection only when our address name, which depends on the network port, sorts before its own. The add-on used a random port, and the robot takes a new one after each restart of the add-on, so video could be fast one time and dead the next. The add-on now picks a port the robot answers. Voice messages use the same connection. Other models with this video system may gain from it too, but only the V50 Ultra is tested ([#77](https://github.com/JustAnotherPU/mova-local-ha/issues/77)).
+
+The dashboard card (0.1.34) shows what a clean found: objects with their photo, spots the robot could not reach, the dirt map and the suction level. A button beside the map turns these layers on and off. Copy `docs/ha/mova_map_path.yaml` to Home Assistant again, because the card needs its two new commands. Thanks to @Molier ([PR #84](https://github.com/JustAnotherPU/mova-local-ha/pull/84)).
+
+The card's Care tab can reset the counter of a part after you cleaned or replaced it. It shows the button only for the parts whose `button.<name>_reset_...` entity you enabled in Home Assistant, and asks for a second tap. Thanks to @mbrouwer ([PR #91](https://github.com/JustAnotherPU/mova-local-ha/pull/91)).
+
+Also from @Molier:
+
+- When the robot is lost and opens a temporary map, its position and room are left out instead of drawn in the wrong place ([PR #85](https://github.com/JustAnotherPU/mova-local-ha/pull/85)).
+- Rooms you hid are gone from the camera picture and from the areas Home Assistant offers. A room clean skips them and cleans the others ([PR #86](https://github.com/JustAnotherPU/mova-local-ha/pull/86)).
+- New option `live_max_minutes`, off by default: ends real-time video after that many minutes, so a forgotten browser tab does not keep the camera on ([PR #88](https://github.com/JustAnotherPU/mova-local-ha/pull/88)).
+- Commands, clips and photo uploads get more time on weak Wi-Fi, and a status read that timed out is tried once more. A command to a robot that does not answer now fails after 20 seconds, where it was 8 ([PR #89](https://github.com/JustAnotherPU/mova-local-ha/pull/89)).
+
 ## 0.3.23
 
 With several robots, the map page has a robot picker, and edits, schedules, shortcuts and backups go to the robot you picked. The same routes take `?robot=<device_name>`; `/api/state` lists the names. A name or a route that does not fit is refused and never falls back to the first robot ([#55](https://github.com/JustAnotherPU/mova-local-ha/issues/55)). Tested with two simulated robots only.

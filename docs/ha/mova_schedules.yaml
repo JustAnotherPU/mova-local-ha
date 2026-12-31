@@ -9,16 +9,16 @@ rest_command:
     method: post
     content_type: application/json
     payload: "{{ body | tojson }}"
-    timeout: 20
+    timeout: 30
   mova_schedule_enable:
     url: "http://127.0.0.1:8099/api/extras/schedule_enable{{ ('?robot=' ~ (robot | urlencode)) if robot is defined and robot else '' }}"
     method: post
     content_type: application/json
     payload: "{{ body | tojson }}"
-    timeout: 20
+    timeout: 30
   mova_schedule_delete:
     url: "http://127.0.0.1:8099/api/extras/schedule_delete{{ ('?robot=' ~ (robot | urlencode)) if robot is defined and robot else '' }}"
     method: post
     content_type: application/json
     payload: "{{ body | tojson }}"
-    timeout: 20
+    timeout: 30

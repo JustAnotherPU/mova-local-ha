@@ -190,6 +190,7 @@ Option names are proposals. Defaults are the values that work for this robot.
 | `camera_pin_remove` | bool | `false` | PIN state read, PIN removal, button reset and first PIN set on the ingress page (EXTRAS §6.7). Run live once 06/12 |
 | `camera_pin_change` | bool | `false` | the PIN change on the ingress page. The PIN must then live in `setup.json`, not in `camera_pin`. T5 passed live 06/12 (old to new and back, video after each) |
 | `rt_url` | str? | `""` | hub FLV URL. Empty with `hub` on = the built-in hub, `http://127.0.0.1:18080/live.flv`; empty with `hub` off = real-time off. Use `str?`, not `url?` (R11). |
+| `live_max_minutes` | int(0,1440) | `0` | minutes after its start a real-time monitor is ended, viewers or not (VIDEO §5.7); 0 = off |
 | `ledger_import_file` | str? | `""` | a list of robot paths already requested by an earlier setup (one `/data/...` path per line, e.g. under `/ssl/mova_local/`). Merged into the ledger at every start, before anything listens; a bad file stops the start (R3). |
 
 ### Built-in Tencent hub (optional)

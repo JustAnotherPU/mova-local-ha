@@ -1,6 +1,6 @@
 # Kept flat (one "key: value" per line, values quoted) so tests/test_addon_packaging.py can read it without a YAML library.
 name: "MOVA Local"
-version: "0.3.23"
+version: "0.3.24"
 slug: "mova_local"
 description: "Local stand-in for the MOVA cloud: robot MQTT broker, uploads, real-time video hub and a setup page"
 arch:
@@ -78,6 +78,7 @@ options:
   camera_pin_change: false
   camera_pin_remove: false
   rt_url: ""
+  live_max_minutes: 0
   ledger_import_file: ""
   tx_product_key: ""
   tx_device_name: ""
@@ -137,6 +138,7 @@ schema:
   camera_pin_change: "bool"
   camera_pin_remove: "bool"
   rt_url: "str?"
+  live_max_minutes: "int(0,1440)"
   ledger_import_file: "str?"
   tx_product_key: "str?"
   tx_device_name: "str?"

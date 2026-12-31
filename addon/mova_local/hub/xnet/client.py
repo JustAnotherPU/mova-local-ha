@@ -37,6 +37,31 @@ def _local_ip(towards):
         s.close()
 
 
+def answers(peer, *names):
+    """Does the robot answer a client with this name? observed 31/12 (V50, fw 4.3.9, 7 sessions, no exception): both ends
+    have a name, base62 of agent + outer address, and the robot answers requests only while ours sorts before its own
+    as text. Otherwise the handshake completes and it acknowledges our data, but no answer ever comes."""
+    return all(n < peer for n in names)
+
+
+async def _bind(protocol, ip, peer):
+    """A UDP socket on a port that gives us a name the robot answers. How many ports do depends on both addresses, from
+    a few to nearly all, so every port is tried: from a random start, in steps that spread over the whole range.
+    shortcut: a NAT between us and the agent that changes our port is not seen; check the name after STUN if one shows up."""
+    loop, agent, n = asyncio.get_running_loop(), info.peer_addrs(peer)[0], 65536 - 10240
+    start = secrets.randbelow(n)
+    for i in range(n):
+        port = 10240 + (start + i * 34807) % n
+        # behind a port forward the agent shows us under its own address
+        if answers(peer, *(info.peer_name(agent, (a, port)) for a in {ip, agent[0]})):
+            try:
+                return await loop.create_datagram_endpoint(protocol, local_addr=(ip, port))
+            except OSError:  # in use
+                pass
+    log.warning("no free port with a name the robot answers; using any port")
+    return await loop.create_datagram_endpoint(protocol, local_addr=(ip, 0))
+
+
 class Session(asyncio.DatagramProtocol):
     """One xnet connection to a peer. Use `await Session.open(...)`, then request()/write()/close()."""
 
@@ -59,7 +84,7 @@ class Session(asyncio.DatagramProtocol):
         loop = asyncio.get_running_loop()
         s = cls(peer, (agent_ip, agent_port))
         local_ip = _local_ip(s.agent)
-        await loop.create_datagram_endpoint(lambda: s, local_addr=(local_ip, 0))
+        await _bind(lambda: s, local_ip, peer)
         s.local = s.transport.get_extra_info("sockname")[:2]
         try:
             await asyncio.wait_for(s._handshake(), timeout)

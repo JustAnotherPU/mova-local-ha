@@ -6,6 +6,7 @@ import base64
 import json
 import struct
 import zlib
+from types import SimpleNamespace
 from collections import Counter
 
 import pytest
@@ -128,6 +129,61 @@ def test_room_boxes_every_layout(layout):
     assert (b["x0"], b["y0"], b["x1"], b["y1"]) == (-750, -450, -600, -350)
     assert (a["x"], a["y"]) == (-875, -375)  # middle of the longest run on box row 2
     assert all(type(v) is int for r in m.rooms.values() for k, v in r.items() if k not in ("name", "custom_name"))
+
+
+@pytest.mark.parametrize("layout", ["A", "B", "C"])
+def test_hidden_room_leaves_the_picture_when_asked(layout):
+    frame = make_frame(layout, tail={"seg_inf": seg_inf_default(), "delsr": [A_ID]})
+    full, plain = mapimg.build(frame, layout), mapimg.build(make_frame(layout), layout)
+    assert (full.png, full.room) == (plain.png, plain.room)  # the map page and gallery keep drawing it
+    m = mapimg.build(frame, layout, hide=True)
+    assert m.rooms == full.rooms and m.rooms[str(A_ID)]["hidden"] is True  # still listed, boxes unchanged
+    # left: the wall beside B (cell column 4, rows 0..3) and B (columns 5..7, rows 1..2), plus one cell around them
+    assert (m.width, m.height, m.left, m.top) == (6, 5, LEFT + 3 * GRID, TOP)
+    assert len(m.room) == len(m.image) == m.width * m.height and A_ID not in m.room
+    s = m.scale
+    w, h, _, _, rows = read_png(m.png)
+    assert (w, h) == (m.width * s, m.height * s)
+    drawn = {(x, y) for y in range(m.height) for x in range(m.width) if rows[(m.height - 1 - y) * s][x * s]}
+    assert drawn == {(1, y) for y in range(4)} | {(x, y) for x in (2, 3, 4) for y in (1, 2)}
+    a, b = m.rooms[str(A_ID)], m.rooms[str(B_ID)]
+    zero, x_axis, y_axis = (p["map"] for p in m.calibration)  # robot (0, 0), (1000, 0), (0, 1000)
+    px = int(zero["x"] + b["x"] * (x_axis["x"] - zero["x"]) / 1000)
+    py = int(zero["y"] + b["y"] * (y_axis["y"] - zero["y"]) / 1000)
+    assert rows[py][px] == 3 + b["color_index"]
+    assert mapimg.current_room(m, {"x": a["x"], "y": a["y"]}) is None
+    assert mapimg.current_room(m, {"x": b["x"], "y": b["y"]}) == B_ID
+    assert list(mapimg.ha_segments(m)) == [f"3_{B_ID}"]
+
+
+def test_in_a_hidden_room_the_robot_is_not_in_the_room_around_it():
+    box = {"x0": 0, "y0": 0, "x1": 1000, "y1": 1000}
+    m = SimpleNamespace(left=0, top=0, grid=50, width=1, height=1, room=b"\0", rooms={
+        "1": {**box, "room_id": 1}, "2": {**box, "x1": 400, "y1": 400, "room_id": 2, "hidden": True}})
+    assert mapimg.current_room(m, {"x": 200, "y": 200}) is None and mapimg.current_room(m, {"x": 700, "y": 700}) == 1
+
+
+def test_hidden_room_without_cells_keeps_the_map_size():
+    frame = make_frame(tail={"seg_inf": seg_inf_default(), "delsr": [12]})
+    m = mapimg.build(frame, "A", hide=True)
+    assert (m.width, m.height, m.left, m.top) == (W, H, LEFT, TOP) and m.png == mapimg.build(make_frame(), "A").png
+
+
+def test_drop_hidden_removes_stranded_walls_but_keeps_shared_ones():
+    o, w = mapimg.OUTSIDE, mapimg.WALL
+    grid = bytes([4, w, 9, 9, w] * 3)  # room 4 | shared wall | room 9 | outer wall of 9
+    assert mapimg.drop_hidden(grid, grid, 5, 3, {9}) == (bytes([4, w, o, o, o] * 3),) * 2
+    assert mapimg.drop_hidden(grid, grid, 5, 3, set()) == (grid, grid)
+
+
+def test_crop_cuts_to_drawn_cells_and_reports_the_offset():
+    o = mapimg.OUTSIDE
+    image = bytes([o, o, o, o,
+                   o, 4, 4, o,
+                   o, o, o, o])
+    assert mapimg.crop(image, image, 4, 3, margin=0) == (bytes([4, 4]), bytes([4, 4]), (1, 1, 2, 1))
+    assert mapimg.crop(image, image, 4, 3)[2] == (0, 0, 4, 3)
+    assert mapimg.crop(bytes(4), bytes(4), 2, 2)[2] == (0, 0, 2, 2)
 
 
 def test_layout_from_tail():
@@ -345,6 +401,29 @@ def test_vacuum_position_from_live_header():
     assert mapimg.vacuum_position(m, live(robot=(32767, 32767, 0)), on_dock=False) is None
     assert mapimg.vacuum_position(m, live(robot=(32767, 5, 0)), on_dock=False) == {"x": 32767, "y": 5, "a": 0}
     assert mapimg.vacuum_position(m, live(tail={"nr": 1}), on_dock=False) is None
+
+
+def test_live_frame_of_another_map_gives_no_pose_room_or_segments():
+    m = mapimg.build(make_frame("A", map_id=12), "A")
+    pose = (LEFT + 2 * GRID + 10, TOP + 2 * GRID + 10, 0)  # in room A
+
+    def on(curid):
+        tail = {"combinecleanedarea": [[A_ID]], "combinenotcleanedarea": [[B_ID]]}
+        return live(robot=pose, tail=tail if curid is None else {**tail, "curid": curid})
+
+    # the saved map's frame (docked frames carry text, task frames an int), and frames that name no map
+    for curid in ("12", 12, None, 0, -1, "x"):
+        assert mapimg.vacuum_position(m, on(curid), on_dock=False) == {"x": pose[0], "y": pose[1], "a": 0}
+        assert mapimg.current_room_sensor(m, on(curid), on_dock=False)[1]["room_id"] == A_ID
+        assert mapimg.camera_attributes(m, on(curid), on_dock=False, task_open=True)["completed_segments"] == [A_ID]
+    for curid in ("40", 40):  # lost: a temporary map with its own origin
+        assert mapimg.vacuum_position(m, on(curid), on_dock=False) is None
+        assert mapimg.current_room_sensor(m, on(curid), on_dock=False) == (None, None)
+        a = mapimg.camera_attributes(m, on(curid), on_dock=False, task_open=True)
+        assert a["vacuum_position"] is a["completed_segments"] is a["pending_segments"] is None
+        assert mapimg.vacuum_attributes(m, on(curid), on_dock=False, task_open=True) == {
+            "completed_segments": None, "current_segment": None}
+        assert mapimg.vacuum_position(m, on(curid), on_dock=True) == m.charger
 
 
 def test_charger_position_null_on_32767():
