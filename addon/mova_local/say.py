@@ -308,7 +308,7 @@ class Say:
         try:
             return await self._intercom(session, False, ending, lambda: self._post_talk(flv))
         finally:
-            await self._shielded_close(ending)
+            await self._shielded_close(session, ending)
 
     async def _viewer(self):
         try:
@@ -348,9 +348,9 @@ class Say:
         except camera.CALL_ERRORS as e:
             log.warning("intercom end failed: %s", type(e).__name__)
 
-    async def _shielded_close(self, ending):
+    async def _shielded_close(self, session, ending):
         """_close as its own task, kept for stop(): a cancel here leaves it running to the end."""
-        self._closing = asyncio.ensure_future(self._close(ending))
+        self._closing = asyncio.ensure_future(self._close(session, ending))
         await asyncio.shield(self._closing)
 
     async def stop(self):
@@ -365,11 +365,11 @@ class Say:
         async with self._live:
             await self._mic_off()  # waits for its own intercom end and viewer close
 
-    async def _close(self, ending):
+    async def _close(self, session, ending):
         """Viewer close (§6.3 step 6), after the last intercom end has been answered."""
         if ending:
             await ending[0]
-        await self.camera.close_viewer()
+        await self.camera.close_viewer(session=session)
 
     # POST /api/talk and /api/listen (§6.8): inside the monitor session a real-time viewer already holds
 
@@ -431,7 +431,7 @@ class Say:
         try:
             return await self._intercom(session, False, ending, lambda: self._post_talk(flv))
         finally:
-            await self._shielded_close(ending)
+            await self._shielded_close(session, ending)
 
     async def listen(self, body):
         """(status, body, headers) for POST /api/listen {"on": bool}: the robot's microphone into the live stream."""
@@ -463,7 +463,7 @@ class Say:
             if camera._code(result) != 0:
                 raise _fail(502, "intercom start refused")
         except BaseException:  # refused, timed out or cancelled: the robot may have started anyway
-            await self._shielded_close([asyncio.ensure_future(self._intercom_end(session))])
+            await self._shielded_close(session, [asyncio.ensure_future(self._intercom_end(session))])
             raise
         self._mic = session
         self._watch = asyncio.ensure_future(self._watchdog())
@@ -475,7 +475,7 @@ class Say:
         if self._watch is not asyncio.current_task():
             self._watch.cancel()
         self._watch = None
-        await self._shielded_close([asyncio.ensure_future(self._intercom_end(session))])
+        await self._shielded_close(session, [asyncio.ensure_future(self._intercom_end(session))])
 
     async def _watchdog(self):
         """Listening ends by itself once only its own viewer count has been left for LISTEN_GRACE, or after
@@ -564,7 +564,7 @@ class Say:
                      time.monotonic() - started)
             return (200 if status == 200 else 502), {"ok": status == 200, "heard": text, "reply": reply}, {}
         finally:
-            await self._shielded_close(ending)
+            await self._shielded_close(session, ending)
 
     async def _record(self, seconds):
         """§6.5 steps 2-4: the hub's FLV for `seconds`, at most RECORD_MAX bytes, then the stream is closed."""

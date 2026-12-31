@@ -9,10 +9,10 @@ For a simpler card on one screen, built around a drawing of the dock, see [dock-
 ## Install
 
 1. Copy this `card/` folder to `/config/www/mova-glass/`. The card loads `station.png` from the folder it is served from, so keep the two files together.
-2. Settings > Dashboards > three-dot menu > Resources > Add resource: URL `/local/mova-glass/mova-glass-card.js?v=0.1.33`, type JavaScript module. Change `?v=` when you update the file, so browsers fetch the new one.
+2. Settings > Dashboards > three-dot menu > Resources > Add resource: URL `/local/mova-glass/mova-glass-card.js?v=0.1.34`, type JavaScript module. Change `?v=` when you update the file, so browsers fetch the new one.
 3. Add a card with the YAML from `config.example.yaml`, then replace its `plan` with your own (below).
 
-The browser console shows `MOVA-GLASS-CARD 0.1.33` when it loaded.
+The browser console shows `MOVA-GLASS-CARD 0.1.34` when it loaded.
 
 Optional parts of the Drive tab:
 
@@ -24,6 +24,10 @@ Optional parts of the Drive tab:
 Under Shortcuts, the line "Schedule: N set" opens the robot's cleaning schedules. Each has a switch to turn it on or off, and a delete button (tap it twice). Whole-house, room and shortcut schedules can be made and changed here: time, days (none: once), and suction, cleaning, water, passes and route. Room schedules use one set of settings for every ticked room. When a schedule's rooms already have different settings, only the settings you change here apply to all of them. Zone and CleanGenius schedules are listed, switched and deleted only.
 
 The card writes through three `rest_command`s. Add them with the package [docs/ha/mova_schedules.yaml](../docs/ha/mova_schedules.yaml). Without it, a change says "Not set up in Home Assistant". With several robots, a change goes to the robot whose list the card shows. The list comes from `sensor.<prefix>_schedules` and updates a few seconds after a change, once the add-on has read the robot's list back. The add-on keeps a copy of the list from before each change and refuses to report success if another schedule went missing.
+
+## Reset buttons
+
+On the Care tab, the two parts under "Next care" can have a Reset button, to press after you cleaned or replaced the part. The card shows it only for the parts whose reset button is enabled in Home Assistant. The add-on publishes these disabled: open the device's page in Home Assistant and enable `button.<prefix>_reset_main_brush`, `_reset_side_brush`, `_reset_filter`, `_reset_sensor` or `_reset_wheel`. Tap Reset twice within 5 seconds: a reset puts the robot's counter back to 100 % and can't be undone.
 
 ## Floor plan
 
@@ -48,6 +52,8 @@ When the robot's map changes (another map id, or other rooms), the card shows "P
 While the robot cleans, the plan shows its path as the add-on collects it from the robot, as the vendor app draws it: a thin line where it swept, a darker wet tint of the floor where it mopped, a dashed line where it moved between them, and obstacles the robot reported as round pins. The footer says what the robot does, for example "Vacuuming, mopping follows". In a "mopping after sweeping" job the sweep pass stays on the plan, fainter, while the mop pass is drawn, and the rooms are not tinted as done, because the robot lists them as done before the mop pass.
 
 The card reads the newest points from the map camera's `live_path` attribute, so this works without setup from the moment the card is open. The camera has attributes only once the add-on has the robot's saved map; until then, with the package below, the card asks the route for the path every 15 s while the robot cleans. With the package [docs/ha/mova_map_path.yaml](../docs/ha/mova_map_path.yaml) it also fetches the whole path after a reload, and a menu in the footer picks a past clean to show its path, from the history map the robot uploads after each clean, with what it did, its area and time, and "another map" when that clean and the plan are on two different maps the robot has saved now. After the robot updates a map its id changes, so for older cleans the card may not know and says nothing. A clean whose history map is encrypted or missing shows "No path for that clean". With an add-on older than the attribute, the card draws the robot positions it sees instead. The robot does not report its travel between rooms as path (a MOVA S70 sends nothing while it drives to the room it was sent to), so the card draws none either. Whatever the setup, the footer now names what the robot does ("Vacuuming", "Mopping") where it said "Cleaning".
+
+The same package adds what a clean found. A button beside the map opens the layers: the path, the found objects, the dirt map and the suction level. Found objects are pins; tap one for its photo, its class and how sure the robot was. A photo the add-on does not have yet is fetched from the robot at that moment, which can take half a minute and works during a clean as well. A red pin is a spot the robot could not reach, with the reason. The dirt map comes with the record at the end of a clean, and not every clean has one. The suction colours follow the path for cleans the add-on saw itself; for older ones the rooms are tinted by their setting.
 
 ## Config
 

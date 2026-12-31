@@ -347,6 +347,36 @@ def test_old_segments_are_never_served_once_clips_fail(tmp_path, fast, monkeypat
     run(go())
 
 
+def test_a_clip_that_times_out_is_named_in_the_log_and_the_error(tmp_path, fast, monkeypatch, caplog):
+    """str(TimeoutError()) is empty: the log and the stored error still say what failed."""
+    async def clip(self, session, name):
+        raise TimeoutError()
+
+    async def go():
+        robot, cam = fake_camera(tmp_path, bot_answer)
+        monkeypatch.setattr(camera.Camera, "_clip", clip)
+        monkeypatch.setattr(camera, "MAX_FAILS", 1)
+        cam.hit()
+        cam.start()
+        await until(lambda: not cam.running)
+        assert cam.error and "TimeoutError" in cam.error
+        assert "clip failed: TimeoutError" in caplog.text
+    run(go())
+
+
+def test_a_real_time_start_that_times_out_is_named_in_the_log(tmp_path, monkeypatch, caplog):
+    async def open_viewer(self):
+        raise TimeoutError()
+
+    async def go():
+        robot, cam = fake_camera(tmp_path, bot_answer, rt_url="http://192.0.2.1/live.flv")
+        monkeypatch.setattr(camera.Camera, "open_viewer", open_viewer)
+        status, body, _ = await cam._rt_response()
+        assert (status, body["error"]) == (502, "camera start failed")
+        assert "real-time start failed: TimeoutError" in caplog.text
+    run(go())
+
+
 def test_a_good_clip_resets_the_failure_count(tmp_path, fast, monkeypatch):
     script = iter([False, False, True, False, False, True, False, False, False, True])
     calls = []
@@ -390,6 +420,27 @@ def test_a_clip_closed_on_the_retry_lets_the_loop_go_on(tmp_path, fast):
         await until(lambda: robot.count("start") >= 2)
         await cam.stop()
         assert robot.count("interupt") >= 3 and next(fails, None) is None and cam._open is None
+    run(go())
+
+
+def test_a_lost_keep_alive_leaves_time_for_the_next(tmp_path, monkeypatch):
+    """The robot ends the session 61 s after the last keep-alive it got: two waits and one lost reply must fit in it."""
+    from mova_local.store import Store
+    assert 2 * camera.KEEPALIVE + camera.KEEPALIVE_TIMEOUT < 61 and camera.KEEPALIVE_TIMEOUT < camera.CALL_TIMEOUT
+    monkeypatch.setattr(camera, "KEEPALIVE", 0.01)
+    waits = []
+
+    class Robot:
+        async def call(self, method, params, timeout=None):
+            waits.append(timeout)
+            raise TimeoutError
+
+    async def go():
+        cam = camera.Camera(Robot(), Store(tmp_path), PIN)
+        task = asyncio.create_task(cam._keep_alive("s"))
+        await until(lambda: len(waits) >= 2)
+        task.cancel()
+        assert set(waits) == {camera.KEEPALIVE_TIMEOUT} and cam._lost
     run(go())
 
 

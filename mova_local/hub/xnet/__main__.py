@@ -28,6 +28,9 @@ STALL = 15.0  # inferred: give up after 15 s without data
 # An L40s Pro Ultra (fw 4.3.9_3909) answered in 66 to 93 ms, and its unanswered pulls stayed silent for 2 s [observed
 # by a tester, PR #19].
 ANSWER_WAIT = 1.0
+# On a weak link (about -77 dBm, round trips of 1-2.6 s, some loss) a real answer can take longer than that [observed,
+# r9419h fw 4.3.9], so the wait grows with the measured round trip, up to this
+ANSWER_MAX = 3.5  # inferred
 FIRST_DATA_WAIT = 3.0  # after the answer: the V50 sends its first bytes within 0.1 s; a later start is not cut at 1 s
 STATUS_TIMEOUT = 10.0  # inferred
 TAIL = 1.5  # let the tail play before closing
@@ -127,6 +130,13 @@ async def talk_jobs(s, loop):
         await voice(s, sid, data)
 
 
+def answer_wait(s):
+    """Seconds to wait for the robot's answer: ANSWER_WAIT on a normal link. The transport acknowledges a request also
+    while the video service is not ready, so without any acknowledgement the link itself is slow."""
+    rtt = s.tx.rtt
+    return ANSWER_MAX if rtt is None else min(max(ANSWER_WAIT, ANSWER_WAIT / 2 + 2 * rtt), ANSWER_MAX)
+
+
 async def pull(info, agent_ip, pk, dn, out=None, talk=False):
     stop = stop_on_signals()
     s = await open_session(info, agent_ip, pk, dn)
@@ -148,16 +158,18 @@ async def pull(info, agent_ip, pk, dn, out=None, talk=False):
             now = time.monotonic()
             wait = STALL - (now - last)
             waiting = {get, stopper, s.closed}
-            if not resp.status.done():  # ANSWER_WAIT bounds the answer; once it is in, only STALL applies
-                wait = min(wait, ANSWER_WAIT - (now - asked))
+            if not resp.status.done():  # answer_wait bounds the answer; once it is in, only STALL applies
+                wait = min(wait, (ANSWER_WAIT if now - asked < ANSWER_WAIT else answer_wait(s)) - (now - asked))
                 waiting.add(resp.status)
             elif first is None:  # answered, no data yet: not STALL, the caller's retries need the time
-                wait = min(wait, ANSWER_WAIT + FIRST_DATA_WAIT - (now - asked))
+                wait = min(wait, answer_wait(s) + FIRST_DATA_WAIT - (now - asked))
             done, _ = await asyncio.wait(waiting, timeout=max(0.0, wait), return_when=asyncio.FIRST_COMPLETED)
             if get not in done:
                 get.cancel()
                 if done == {resp.status}:  # answered in time, no data yet: keep waiting
                     continue
+                if not done and not resp.status.done() and time.monotonic() - asked < answer_wait(s):
+                    continue  # a slow link: the answer can still be on its way
                 reason = "signal" if stopper in done else "peer closed" if s.closed in done else \
                     "stalled" if resp.status.done() else "no answer"
                 break

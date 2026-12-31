@@ -1,11 +1,13 @@
 """Slice 9: obstacle photos with the 4/6 ledger (HA-INTEGRATION §7, RULES R2/R3)."""
 import asyncio
 import json
+import time
 
 from conftest import DID, Client, http_request
 from test_cloud_api import CTRL, RESULT, app_ctx, ctrl, reply, run
 
 from mova_local import photos
+from mova_local.store import Store
 
 PATH = "/file-bridge/user/getDeiviceFile"
 JPEG = b"\xff\xd8\xff\xe0" + b"photo-bytes"
@@ -58,6 +60,45 @@ def test_photo_requested_once_then_served_from_cache(tls_files, tmp_path):
             await c.nothing()
             assert len(seen) == 1  # robot-publish counter unchanged by the second request
     run(go())
+
+
+def test_explicit_wait_outlives_the_cloud_window(tmp_path, monkeypatch):
+    monkeypatch.setattr(photos, "ANSWER_WITHIN", 0.05)
+    monkeypatch.setattr(photos, "POLL", 0.01)
+    store = Store(tmp_path)
+
+    class Robot:
+        async def call(self, *a):
+            def arrive():
+                p = store.resolve_upload("camera/aiimg_42.jpg")
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(JPEG)
+            asyncio.get_running_loop().call_later(0.15, arrive)
+            return {"code": 0}
+    p = photos.Photos(Robot(), store)
+    assert asyncio.run(p.get("/data/record/ai_image/42.jpg", wait=0.6)) == JPEG
+
+
+def test_a_long_wait_does_not_hold_up_the_next_photo(tmp_path, monkeypatch):
+    """The export waits longer than the cloud's window; a photo someone taps meanwhile is asked for after that window."""
+    monkeypatch.setattr(photos, "ANSWER_WITHIN", 0.1)
+    monkeypatch.setattr(photos, "POLL", 0.02)
+    asked = []
+
+    class Robot:
+        async def call(self, *a):
+            asked.append(time.monotonic())
+            return {"code": 0}
+    p = photos.Photos(Robot(), Store(tmp_path))
+
+    async def go():
+        t0 = time.monotonic()
+        long = asyncio.create_task(p.get("/data/record/ai_image/42.jpg", wait=1.5))
+        await asyncio.sleep(0.03)
+        assert await p.get("/data/record/ai_image/43.jpg") is None
+        assert len(asked) == 2 and asked[1] - t0 < 1.0 and not long.done()
+        long.cancel()
+    asyncio.run(go())
 
 
 def test_late_arrival_is_picked_up_on_a_later_call(tls_files, tmp_path, monkeypatch):

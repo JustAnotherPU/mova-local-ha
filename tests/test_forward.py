@@ -417,6 +417,45 @@ def test_since_cursor_and_tail(tmp_path, monkeypatch):
     assert v2["from"] == f.base > 2 and v2["n"] == 14 and len(v2["points"]) == len(f.points)
 
 
+def test_suction_is_kept_along_the_path_and_per_clean(tmp_path):
+    """The robot's history maps do not say where the suction changed, so the add-on keeps it: marks on the live path,
+    and the pieces of each clean by its start time."""
+    cache = {(4, 7): (0, 0), (4, 4): (1, 0)}
+    f = forward_at(tmp_path, cache)
+    f._watch_task()
+    cache[(4, 7)] = (1, 0)
+    f._watch_task()
+    f._collect(frame({"tr": "S0,0L100,0"}))
+    cache[(4, 4)] = (2, 0)
+    f._collect(frame({"tr": "L100,0L0,100"}))
+    f._collect(frame({"tr": "L0,100"}))  # no change, no mark
+    cache[(4, 4)] = (1, 0)
+    f._collect(frame({"tr": "L-100,0"}))
+    assert f.path_view()["suction"] == [[0, 1], [2, 2], [5, 1]]
+    assert forward_at(tmp_path, cache).suction == [[0, 1], [2, 2], [5, 1]]  # after a restart
+    f.on_event(4, 1, [{"piid": 8, "value": 1700000000}, {"piid": 13, "value": 1}])
+    past = f.past_suction(1700000000)
+    assert [level for level, _ in past] == [1, 2, 1] and past[1][1] == [[100, 0, "s"], [200, 0], [200, 200]]
+    assert past[2][1] == [[200, 200, "s"], [100, 200]]
+    assert f.past_suction(5) is None
+    f.on_event(4, 1, [{"piid": 8, "value": 1700000001}])  # no point since the last record: nothing to keep
+    assert f.past_suction(1700000001) is None
+    f.clear_path()
+    assert f.suction == [] and f.past_suction(1700000000) == past
+
+
+def test_suction_marks_follow_a_trimmed_path(tmp_path, monkeypatch):
+    monkeypatch.setattr(fw, "PATH_POINTS", 10)
+    cache = {(4, 4): (0, 0)}
+    f = forward_at(tmp_path, cache)
+    f._collect(frame({"tr": "S0,0" + "L1,1" * 7}))
+    cache[(4, 4)] = (3, 0)
+    f._collect(frame({"tr": "L1,1" * 4}))
+    assert f.base == 3 and f.suction == [[3, 0], [8, 3]]
+    again = forward_at(tmp_path, cache)
+    assert again.base == 0 and again.suction == [[0, 0], [5, 3]]
+
+
 def test_laser_obstacles_decoded_and_replaced_per_frame(tmp_path):
     assert laser_obstacles([[1500.5, "2000", 3, 0.9, "7"], [1, 2], "x", [1, "a", 3], {"x": 1}, [1e9, 0, 1], [5]]) == \
         [[1500, 2000, 3], [1, 2, None]]  # [x, y] alone: as in the history maps of a MOVA S70

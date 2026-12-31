@@ -152,6 +152,14 @@ def test_r11_null_optional_reads_as_empty(tmp_path):
     assert cfg.mqtt_host == "" and cfg.camera_pin == ""
 
 
+def test_live_max_minutes_is_off_by_default_and_at_most_a_day(tmp_path):
+    assert load(write(tmp_path, REQUIRED)).live_max_minutes == 0
+    assert load(write(tmp_path, {**REQUIRED, "live_max_minutes": 1440})).live_max_minutes == 1440
+    for bad in (-1, 1441, 1.5, "30", True, None):
+        with pytest.raises(ConfigError, match="live_max_minutes"):
+            load(write(tmp_path, {**REQUIRED, "live_max_minutes": bad}))
+
+
 def test_unknown_keys_ignored(tmp_path):
     assert load(write(tmp_path, {**REQUIRED, "future_option": 1})).region == "eu"
 

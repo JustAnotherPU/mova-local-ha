@@ -6,6 +6,7 @@ page load only reads; the order/clear route is never referenced. Plus the page p
 The coordinate test runs the page's own pure functions in node when node is installed (skipped otherwise).
 """
 import asyncio
+import dataclasses
 import json
 import re
 import shutil
@@ -577,7 +578,8 @@ def test_provider_shape():
     assert p.configs(None) == () and p.states(None) == {}
     assert {k: cls for k, (_, cls) in p.routes.items()} == {
         ("GET", "/map"): "ingress", ("GET", "/map.css"): "ingress", ("GET", "/map.js"): "ingress",
-        ("GET", "/api/map"): "ha", ("GET", "/api/map/image"): "ha", ("GET", "/api/map/path"): "ha"}
+        ("GET", "/api/map"): "ha", ("GET", "/api/map/image"): "ha", ("GET", "/api/map/path"): "ha",
+        ("GET", "/api/map/clean"): "ha", ("GET", "/api/map/clean/photo"): "ha"}
 
 
 def get_path(p, query=""):
@@ -635,6 +637,50 @@ def test_past_cleans_come_from_the_robots_history_maps(tmp_path):
     for start, reason in ((1700001000, "no path in its history map"), (1700002000, "encrypted"),
                           (1700003000, "not stored"), (1, "no such clean")):
         assert get_path(p, f"track={start}") == (404, {"available": False, "reason": reason}, {})
+
+
+def get_clean(p, route="clean", query="", model=None):
+    c = ctx()
+    c.map = model
+    return asyncio.run(p.routes["GET", f"/api/map/{route}"][0](c, SimpleNamespace(query=query), None))
+
+
+def test_what_a_past_clean_found(tmp_path):
+    """Objects, missed spots, dirt map and room settings from the history map; photos only from disk."""
+    from test_forward import forward_at
+    from test_gallery import frame as gframe
+    from mova_local import gallery
+    store, f = Store(tmp_path), forward_at(tmp_path / "f")
+    p = page.MapPage(lambda: None, lambda: None, forward=f, gallery=gallery.Gallery(store, lambda: None, True))
+
+    def row(x, kind, name):
+        return [str(x), "20.0", str(kind), "0.9", "17.5", f"/data/record/ai_image/{name}.jpg", "7", "0.5", "0.5",
+                "0.1", "0.1", "2", "0", "0", "0", "1", "0", "0"]
+    decmap = frames.encode(dataclasses.replace(gframe(map_id=1, tail={"origin": [-100, -50]}), width=4, height=2,
+                                               pixels=bytes([0, 1, 1, 2, 0, 0, 6, 0])))
+    tail = {"tr": "S0,0L100,0", "curid": 6, "decmap": decmap, "ai_obstacle": [row(10, 158, "a"), row(30, 142, "b")],
+            "area_clean_detail": [[3, 6, 300, -60, 1], [1, 11, 0, 0, 0], [2, 3, 0, 0, 0], "bad"]}
+    (tmp_path / "uploads" / "data/record/ai_image").mkdir(parents=True)
+    (tmp_path / "uploads" / "hist").write_text(frames.encode(gframe(map_id=1, tail=tail)))
+    (tmp_path / "uploads" / "data/record/ai_image/a.jpg").write_bytes(b"\xff\xd8\xffpet")
+    store.append_event(4, 1, [{"piid": 8, "value": 1700000000}, {"piid": 9, "value": "hist"}], t=1700000060)
+    status, body, _ = get_clean(p, query="track=1700000000")
+    assert status == 200 and body["start"] == 1700000000 and body["suction"] is None
+    assert body["map_id"] == 6 and body["saved_maps"] == []
+    assert [(o["n"], o["name"], o["confidence"], o["photo"]) for o in body["found"]] == \
+        [(0, "pet", 90, True), (1, "obstacle", 90, False)]
+    assert "ai_image" not in json.dumps(body)  # no robot file names
+    assert [(m["room"], m["reason"], m["x"], m["y"]) for m in body["missed"]] == \
+        [(3, "low_obstacle", 300, -60), (2, "door_or_threshold", None, None)]  # 11 is not a missed spot
+    assert (body["dirt"]["x"], body["dirt"]["y"]) == (-100, -50)
+    assert body["dirt"]["runs"] == [[0, 1, 3, 1], [0, 3, 4, 2], [1, 2, 3, 2]]  # the low two bits only
+    ids = [o["id"] for o in body["found"]]
+    assert len(set(ids)) == 2 and all(re.fullmatch("[0-9a-f]{16}", i) for i in ids)
+    assert get_clean(p, "clean/photo", f"track=1700000000&id={ids[0]}")[1] == {"jpg_b64": "/9j/cGV0"}
+    for q, reason in (("track=1700000000&id=0", "no photo"), ("track=1700000000", "no photo"),
+                      (f"track=5&id={ids[0]}", "no such clean")):
+        assert get_clean(p, "clean/photo", q) == (404, {"available": False, "reason": reason}, {})
+    assert get_clean(p)[1]["found"] == []  # no live map yet
 
 
 @pytest.mark.parametrize("tail, map_id", [({"curid": "3"}, 3), ({"curid": 5}, 5), ({"curid": 4}, 4),  # 4: no longer saved

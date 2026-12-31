@@ -60,7 +60,7 @@ import re
 import urllib.parse
 from pathlib import Path
 
-from .. import entities, mapdata, mapimg
+from .. import cleanlog, entities, gallery, mapdata, mapimg
 from ..forward import history_track
 
 log = logging.getLogger(__name__)
@@ -169,7 +169,9 @@ class MapPage:
                        ("GET", "/map.js"): (_file("map.js"), "ingress"),
                        ("GET", "/api/map"): (self._map, "ha"),
                        ("GET", "/api/map/image"): (self._image, "ha"),
-                       ("GET", "/api/map/path"): (self._path, "ha")}
+                       ("GET", "/api/map/path"): (self._path, "ha"),
+                       ("GET", "/api/map/clean"): (self._clean, "ha"),
+                       ("GET", "/api/map/clean/photo"): (self._clean_photo, "ha")}
 
     def configs(self, ctx):
         return ()
@@ -260,6 +262,47 @@ class MapPage:
         since = q.get("since", "")
         view = f.path_view(int(since) if re.fullmatch(r"[0-9]{1,9}", since) else 0, q.get("id"))
         return 200, {**view, "tracks": [start for start, _item, stored in history if stored]}, {}
+
+    async def _clean_data(self, ctx, req):
+        """(detail, obstacles, track or None), else (None, reason, track): ?track=<start> a past clean, none the
+        live map (the clean under way or the last one)."""
+        q = {k: v[0] for k, v in urllib.parse.parse_qs(req.query or "").items()}
+        track, g = q.get("track", ""), self._gallery
+        if g is None:
+            return None, "no history", None
+        has = g.stored_photo
+        if not track:
+            obs = (ctx.map.get("obstacles") if isinstance(ctx.map, dict) else None) or []
+            detail = await asyncio.to_thread(cleanlog.found, obs, has)
+            return {"found": detail, "missed": [], "dirt": None, "rooms": [], "map_id": None}, obs, None
+        start = int(track) if re.fullmatch(r"[0-9]{1,12}", track) else None
+        item = next((item for s, item, _stored in g.history() if s == start), None)
+        frame, reason = g._history_frame(item) if item else (None, "no such clean")
+        if frame is None:
+            return None, reason, start
+        detail, obs = await asyncio.to_thread(cleanlog.of_frame, frame, has)
+        return {**detail, "map_id": mapdata.saved_map_id(frame)}, obs, start
+
+    async def _clean(self, ctx, req, body):
+        detail, obs, start = await self._clean_data(ctx, req)
+        if detail is None:
+            return 404, {"available": False, "reason": obs}, {}
+        suction = self._forward.past_suction(start) if start is not None and self._forward is not None else None
+        maps = (self._selected()[0] or {}).get("maps", ())
+        return 200, {"start": start, **detail, "suction": suction,
+                     "saved_maps": [m["map_id"] for m in maps if m["map_id"] is not None]}, {}
+
+    async def _clean_photo(self, ctx, req, body):
+        """?id=<found id>: the photo, 202 while the robot uploads it (call again), else 404 with the reason."""
+        want = urllib.parse.parse_qs(req.query or "").get("id", [""])[0]
+        detail, obs, _start = await self._clean_data(ctx, req)
+        if detail is None:
+            return 404, {"available": False, "reason": obs}, {}
+        o = next((o for o in obs if want and gallery.photo_id(o) == want), None)
+        data, reason = await self._gallery.ask_photo(ctx, o) if o is not None else (None, "no photo")
+        if data is None:
+            return 202 if reason == "asked" else 404, {"available": False, "reason": reason}, {}
+        return 200, cleanlog.jpeg_body(data), {}
 
     async def _track(self, start, history):
         """A past clean from its history map: the path_view shape plus the record's basics, else 404 with the reason.

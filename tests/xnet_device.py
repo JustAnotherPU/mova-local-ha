@@ -4,7 +4,7 @@ Synthetic data only."""
 import asyncio
 import random
 
-from mova_local.hub.xnet import info, wire
+from mova_local.hub.xnet import client, info, wire
 from mova_local.hub.xnet.xntp import Receiver, Sender
 
 OK_HEAD = b"HTTP/1.1 200 OK\r\nServer: fake\r\nTransfer-Encoding: chunked\r\n\r\n"
@@ -81,6 +81,8 @@ class Device(asyncio.DatagramProtocol):
                 self._send(wire.direct(self.client, self.agent, self.outer, wire.message(k)), self.client)
 
     def _deliver(self, data):
+        if not client.answers(self.peer, info.peer_name(self.agent, self.client)):
+            return  # as the V50 (31/12): acknowledged, never answered
         for sid, kind, payload in self.frames.feed(data):
             if kind == wire.HEAD:
                 line = payload.split(b"\r\n")[0].decode("latin1")

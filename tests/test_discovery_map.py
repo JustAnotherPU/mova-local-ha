@@ -15,7 +15,7 @@ from test_config import REQUIRED, write
 from test_discovery import BASE, ha_ctx
 from test_discovery_all import P, PREFIX, SHADOW, by_entity, push
 from test_forward import saved_list, write_saved
-from test_mapimg import A_ID, B_ID, ROWS, make_frame
+from test_mapimg import A_ID, B_ID, ROWS, make_frame, seg_inf_default
 
 from mova_local import commands, discovery, frames, mapimg
 from mova_local.config import ConfigError, load
@@ -171,6 +171,28 @@ def test_rooms_current_room_and_segments(tls_files, tmp_path):
             assert vac["completed_segments"] == [B_ID]
             cam = json.loads(ha.retained[ATTRS])
             assert (cam["completed_segments"], cam["pending_segments"]) == ([B_ID], [A_ID])
+    run(go())
+
+
+def test_hidden_room_is_left_out_of_picture_segments_and_commands(tls_files, tmp_path):
+    frame = make_frame(tail={"seg_inf": seg_inf_default(), "delsr": [B_ID]})
+    save(tmp_path, frame)
+
+    async def go():
+        async with ha_ctx(tls_files, tmp_path, **SHADOW) as (ha, (app, c, aport, bport)):
+            topic, state = f"{BASE}/vacuum/send_command", f"{BASE}/vacuum/state"
+            await ha.until(lambda: IMAGE in ha.retained and any(topic in [t for t, _ in s.topics] for s in ha.subs))
+            await push(c, ((2, 1), 13), ((2, 2), 0), ((4, 4), 2))  # the vacuum has a state, so it lists segments
+            await ha.until(lambda: "segments" in json.loads(ha.retained.get(state, b"{}")))
+            assert ha.retained[IMAGE] == mapimg.build(frame, hide=True).png != mapimg.build(frame).png
+            assert json.loads(ha.retained[ATTRS])["rooms"][str(B_ID)]["hidden"] is True
+            assert list(json.loads(ha.retained[state])["segments"]) == [f"3_{A_ID}"]
+            assert app.discovery.commands.rooms() == {A_ID, B_ID} and app.discovery.commands.hidden() == {B_ID}
+            ha.send(topic, json.dumps({"command": "clean_segment", "segments": [B_ID]}).encode())  # hidden
+            await c.nothing(0.3)
+            ha.send(topic, json.dumps({"command": "clean_segment", "segments": [B_ID, A_ID]}).encode())
+            cmd = await ctrl(c)  # the hidden one is left out, the other cleaned
+            assert [s[0] for s in json.loads(cmd["params"]["in"][1]["value"])["selects"]] == [A_ID]
     run(go())
 
 
@@ -413,6 +435,19 @@ def test_clean_camera_published(tls_files, tmp_path):
             assert clean["calibration_points"] == raw["calibration_points"] and set(clean["rooms"]) == set(raw["rooms"])
             await asyncio.sleep(0.2)
             assert len([p for p in ha.pubs if p.topic == CLEAN["image"]]) == 1  # built and sent once
+    run(go())
+
+
+def test_clean_camera_of_a_map_with_a_hidden_room(tls_files, tmp_path):
+    save(tmp_path, house_frame(tail={"delsr": [A_ID]}))  # the left room: both cameras cut the same cells away
+
+    async def go():
+        async with ha_ctx(tls_files, tmp_path, map_clean=True, **SHADOW) as (ha, (app, c, aport, bport)):
+            await ha.until(lambda: ha.retained.get(CLEAN["avail"]) == b"online")
+            raw, clean = json.loads(ha.retained[ATTRS]), json.loads(ha.retained[CLEAN["attrs"]])
+            assert clean["calibration_points"] == raw["calibration_points"] != mapimg.build(house_frame()).calibration
+            size = ha.retained[IMAGE][16:24]  # IHDR width and height
+            assert ha.retained[CLEAN["image"]][16:24] == size != mapimg.build(house_frame()).png[16:24]
     run(go())
 
 

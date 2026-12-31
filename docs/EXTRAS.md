@@ -403,7 +403,7 @@ Number `<P>_video_fill_light` (40..100 %) and switch `<P>_video_fill_light_auto`
   - one per catalogue entry whose `<key>.pack` file exists in the folder;
   - label `"<key> <default display name>"`, trimmed.
   The catalogue is `catalog.json` in the same folder: the vendor's sound-package list as downloaded, `{"code":0,"data":{"voices":[...]}}`. Each voice has `id` (the key, compared upper-case), `name.default` (display name), `md5sum` and `size` (bytes); other fields are ignored [observed]. A missing or unreadable catalogue means no options and the select is not published [inferred].
-  Dreame robots: the phone app gets its list with a plain GET from `https://<fds-host>/dreame-product/<model>/voices/soundpackage.json`; the host in the EU is `awsde0.fds.api.xiaomi.com` [observed on a phone]. Other regions, the format of that list, and whether a Dreame robot installs a pack from the add-on are unknown.
+  Dreame robots: the phone app gets its list with a plain GET from `https://<fds-host>/dreame-product/<model>/voices/soundpackage.json`; the host in the EU is `awsde0.fds.api.xiaomi.com` [observed on a phone]. The list has the same format as MOVA's, checked for r9419h, r9445a and r2532v [observed]. Other regions, and whether a Dreame robot installs a pack from the add-on, are unknown.
 - Catalogue validation: an entry is skipped (and logged by key only) unless `id` matches `^[A-Za-z0-9_-]{1,64}$`, `md5sum` is 32 hex characters and `size` is a positive integer [inferred].
 - State: the option whose key equals 7.2 (voice pack id, compared upper-case), else unknown [inferred].
 - On select [inferred unless marked]:

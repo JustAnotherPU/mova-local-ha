@@ -130,6 +130,7 @@ class Discovery:
         self.ctx = ctx if ctx is not None else Context(robot)
         self.commands = self.ctx.commands  # the one rate limiter, shared with provider routes
         self.commands.rooms, self.commands.saved_map_id = self._room_ids, self._select_map_id
+        self.commands.hidden = self._hidden_ids
         self.commands.segments = self._segment_rooms
         self._entities = {}  # provider suffix -> component, as of the last provider_configs()
         for p in self.ctx.providers:
@@ -164,7 +165,8 @@ class Discovery:
         old, new = self._map[1], None
         if frame is not None:
             try:
-                new = mapimg.build(frame, self.cfg.map_layout or None, datetime.now(timezone.utc).isoformat())
+                new = mapimg.build(frame, self.cfg.map_layout or None, datetime.now(timezone.utc).isoformat(),
+                                   hide=True)
             except Exception as e:  # robot data: a map the model cannot read must not stop discovery
                 log.warning("saved map not usable: %s", type(e).__name__)
         if new is not None and old is not None and new.png == old.png:
@@ -177,6 +179,10 @@ class Discovery:
     def _room_ids(self):
         saved = self._map[1]
         return None if saved is None else {int(k) for k in saved.rooms}
+
+    def _hidden_ids(self):
+        saved = self._map[1]
+        return set() if saved is None else {int(k) for k, r in saved.rooms.items() if r.get("hidden")}
 
     def _segment_rooms(self):
         """§2.3: HA segment id -> room id of the saved map, or None."""
@@ -197,16 +203,15 @@ class Discovery:
             return None
         if self._clean[0] is not saved and not self._clean_busy:
             self._clean_busy = True
-            self._spawn(self._build_clean(self._map[0], saved))
+            self._spawn(self._build_clean(saved))
         clean = self._clean[1]
         return clean if clean is not None and clean.map_id == saved.map_id else None
 
-    async def _build_clean(self, frame, saved):
+    async def _build_clean(self, saved):
         """A cleanup fault leaves the cleaned camera offline and never disturbs the raw camera."""
         clean = None
         try:
-            _, image = mapimg.decode_cells(frame.pixels, saved.layout)
-            built = await asyncio.to_thread(mapimg.build_clean, saved, image, saved.updated_at, self._clean_stop)
+            built = await asyncio.to_thread(mapimg.build_clean, saved, saved.image, saved.updated_at, self._clean_stop)
             clean = built[0] if built is not None else None
         except Exception as e:  # robot data: a map the cleanup cannot handle must not stop discovery
             log.warning("map cleanup not usable: %s", type(e).__name__)

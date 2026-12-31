@@ -563,9 +563,9 @@ def test_cancel_mid_recording_still_ends_intercom_and_closes_the_viewer(tls_file
                 return result
             close_viewer = app.camera.close_viewer
 
-            async def closing():  # marked app-side: the fake robot answers one command at a time
+            async def closing(**kwargs):  # marked app-side: the fake robot answers one command at a time
                 order.append(("mark", "viewer close"))
-                await close_viewer()
+                await close_viewer(**kwargs)
             monkeypatch.setattr(app.camera, "intercom", marking)
             monkeypatch.setattr(app.camera, "close_viewer", closing)
             task = asyncio.create_task(app.say.assistant({**BODY, "seconds": 5}))
