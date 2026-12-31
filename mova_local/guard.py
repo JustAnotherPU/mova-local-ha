@@ -19,7 +19,8 @@ Phase 3 (PLAN3 §2):
   {session} with a "pin_remove" ticket; piid 1101 without oldcode (first set) exactly {newcode: sha256 hex,
   session} with a "pin_set" ticket; piid 1104 (arm the button reset) exactly {value: 0 or 1, session} with a
   "pin_arm" ticket. Every other piid or form is denied from every origin.
-  4/8 is internal only: one piid 10 item, {"cmd", "params"?}, cmd one of SHORTCUT_COMMANDS, params an object;
+  4/8 is one piid 10 item, {"cmd", "params"?}, cmd one of SHORTCUT_COMMANDS, params an object. It is internal only,
+  except that the relay may send the two reads in SHORTCUT_READS: Tasshack drops its shortcut buttons without them.
   EDIT_COMMAND needs params.type an int 1-4, and type 4 (delete, class X) needs a "shortcut" ticket.
 - R18: 6.7 (multi-floor) is written alone, value 0 or 1, with a "multi_floor" ticket (so internal only).
 - R19: 4/1 piid 1 must be a plain int 0..65535 (a firmware may read "0x1c" or a 32-bit wrap as 28 or 21; audit
@@ -119,6 +120,7 @@ PIN_CHANGE_KEYS = {"oldcode", "newcode", "session"}
 PIN_FORMS = {PIN_STATE: ({"session"}, None), PIN_REMOVE: ({"session"}, "pin_remove"),
              PIN_CHANGE: ({"newcode", "session"}, "pin_set"), PIN_ARM: ({"value", "session"}, "pin_arm")}
 SHORTCUT_COMMANDS = ("EDIT_COMMAND", "GET_COMMANDS", "GET_COMMAND_BY_ID", "GET_COMMAND_AREA_IDS")  # tasks.md, the only 4
+SHORTCUT_READS = ("GET_COMMANDS", "GET_COMMAND_BY_ID")  # what Tasshack reads to build its shortcut buttons
 SHORTCUT_DELETE = 4  # EDIT_COMMAND type 1 create, 2 edit, 3 rename, 4 delete
 MULTI_FLOOR = (6, 7)  # R18
 AUTOMATION = 28  # R19: 4/1 piid 1
@@ -455,12 +457,14 @@ class Guard:
             self._tickets.pop(self._ticket(kind, "action", out, origin)[0])
 
     def _shortcut(self, items, origin, out):
-        """R17: 4/8 internal only, one piid 10 {"cmd", "params"?}; deleting a shortcut needs a ticket."""
-        _deny_unless(origin == INTERNAL, "R17", "shortcut commands are internal only")
+        """R17: one piid 10 {"cmd", "params"?}; internal only, but the relay may read (SHORTCUT_READS); deleting a
+        shortcut needs a ticket."""
         body = _object(items[0]["value"]) if len(items) == 1 and items[0]["piid"] == 10 else None
         _deny_unless(body is not None and "cmd" in body and set(body) <= {"cmd", "params"}
                      and body["cmd"] in SHORTCUT_COMMANDS and isinstance(body.get("params", {}), dict), "R17",
                      "a shortcut call is one piid 10 item {cmd, params} with a known cmd")
+        _deny_unless(origin == INTERNAL or (origin == RELAY and body["cmd"] in SHORTCUT_READS), "R17",
+                     "shortcut edits are internal only")
         kind = body.get("params", {}).get("type")
         _deny_unless(body["cmd"] != "EDIT_COMMAND" or (type(kind) is int and 1 <= kind <= SHORTCUT_DELETE), "R17",
                      "EDIT_COMMAND type must be an int 1 to 4")

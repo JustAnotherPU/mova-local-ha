@@ -993,6 +993,15 @@ def shortcut(cmd, params=None, raw=None):
 
 @pytest.mark.parametrize("params", [
     shortcut("GET_COMMANDS", {}), shortcut("GET_COMMANDS"), shortcut("GET_COMMAND_BY_ID", {"id": 33}),
+])
+def test_r17_shortcut_reads_from_the_relay(guard, params):
+    """Tasshack reads its shortcuts with these two; the debug endpoint still may not."""
+    for origin in (INTERNAL, RELAY):
+        assert guard.check("action", params, origin) == params
+    denied(guard, "action", params, DEBUG, "R17")
+
+
+@pytest.mark.parametrize("params", [
     shortcut("GET_COMMAND_AREA_IDS", {"id": 33}),
     shortcut("EDIT_COMMAND", {"id": 33, "name": "eg==", "tasks": [[[1, 0, 16, 1, 0, 1, 0]]], "type": 1, "mapId": 3}),
     shortcut("EDIT_COMMAND", {"id": 33, "tasks": [], "type": 2, "mapId": -1}),
