@@ -256,7 +256,7 @@ svg.g{width:20px;height:20px;flex:none;fill:currentColor}
 .compact:not(.tall) .callout{height:52px}
 .pfoot.under{visibility:hidden}
 .stacts.noicon svg.g{display:none} /* still too wide for the column: the words alone */
-.compact.zoning .pfoot .f2{display:none} /* the zone hint needs the whole footer, as on the phone */
+.compact.zoning .pfoot .f2,.compact.going .pfoot .f2{display:none} /* the zone and go-to hints need the whole footer, as on the phone */
 /* portrait: state and station on top, the panel full width under them */
 .tall .main{left:16px;right:16px} /* in CSS, not only inline: the plan is drawn once before _layout(), and 648 px would leave it no width */
 .tall .dock{left:16px;right:16px;padding:14px;gap:12px}
@@ -297,7 +297,7 @@ svg.g{width:20px;height:20px;flex:none;fill:currentColor}
 .plan .glow{position:absolute;inset:-6%;border-radius:40px;pointer-events:none;background:radial-gradient(closest-side,rgba(255,236,205,.16),rgba(255,236,205,0));filter:blur(10px)}
 .day .plan .glow{display:none}
 .plan>svg{position:absolute;left:0;top:0;overflow:visible;cursor:pointer}
-.zoning .plan>svg{cursor:crosshair}
+.zoning .plan>svg,.going .plan>svg{cursor:crosshair}
 .sel{fill:none;stroke:rgba(255,255,255,.95);stroke-width:1.6;filter:drop-shadow(0 0 2px rgba(10,132,255,1)) drop-shadow(0 0 8px rgba(10,132,255,.8))}
 .cur{fill:rgba(10,132,255,.12);stroke:rgba(120,190,255,.9);stroke-width:1.2;stroke-dasharray:5 4}
 .zone{fill:rgba(10,132,255,.16);stroke:#fff;stroke-width:1.6;stroke-dasharray:6 4;filter:drop-shadow(0 0 3px rgba(10,132,255,.9))}
@@ -332,7 +332,7 @@ svg.g{width:20px;height:20px;flex:none;fill:currentColor}
 .floors{position:absolute;left:0;top:0;max-width:100%;overflow-x:auto;scrollbar-width:none;height:44px;padding:3px;border-radius:22px;display:none;gap:2px;z-index:4}.floors.on{display:flex}
 .floors button{border:0;background:transparent;color:var(--label);font:inherit;font-size:13.5px;font-weight:600;min-width:44px;height:38px;padding:0 13px;border-radius:19px;cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:6px}
 .floors button[aria-pressed=true]{background:rgba(127,127,135,.32)}.floors i{width:7px;height:7px;border-radius:50%;background:#0A84FF}
-.planwrap:has(.callout.on) .floors,.zoning .floors{visibility:hidden}
+.planwrap:has(.callout.on) .floors,.zoning .floors,.going .floors{visibility:hidden}
 .planwrap:has(.floors.on) .banner{top:48px}.banner{pointer-events:none}
 .banner{white-space:nowrap}
 .phone .banner .more{display:none}
@@ -579,7 +579,7 @@ svg.g{width:20px;height:20px;flex:none;fill:currentColor}
   mask-image:linear-gradient(180deg,transparent 0,#000 var(--ft),#000 calc(100% - var(--fb)),transparent 100%),radial-gradient(ellipse 84px 112px at 100% 22px,transparent 78%,#000);mask-composite:intersect}
 .cover .pane.ft{--ft:44px}.cover .pane.fb{--fb:52px}
 .cover .planwrap{left:10px;right:10px;top:4px;bottom:36px}.cover .callout{max-width:410px}.cover .pfoot{left:20px;right:200px;bottom:8px;height:28px}
-.cover .planwrap:has(.callout.on) .maptools,.cover.zoning .pfoot{visibility:hidden}.cover .hint{left:10px;top:auto;bottom:-24px;transform:none;font-size:15px;line-height:20px} /* the bottom row says one thing at a time */
+.cover .planwrap:has(.callout.on) .maptools,.cover.zoning .pfoot,.cover.going .pfoot{visibility:hidden}.cover .hint{left:10px;top:auto;bottom:-24px;transform:none;font-size:15px;line-height:20px} /* the bottom row says one thing at a time */
 .cover .maptools{flex-direction:row;gap:12px}.cover .volpop{max-width:calc(100% - 8px)}
 .cover .drv{inset:8px 14px 14px}.cover .drv>:first-child{margin-right:62px;max-height:none}
 .cover .pane>.ctitle:first-child,.cover .sets>.ctitle:first-child,.cover .sets>.ctitle:first-child+*>.srow:first-child,.cover .sets>.ctitle:first-child+.srow{margin-right:62px}
@@ -639,6 +639,7 @@ const ICON = {
   moon: '<path d="M12.6 2.2A7.8 7.8 0 1 0 17.8 13 6.4 6.4 0 0 1 12.6 2.2z"/>',
   layers: '<path d="M10 2.6 2.8 6.5 10 10.4l7.2-3.9z"/><path d="m3 10 7 3.8 7-3.8M3 13.4l7 3.8 7-3.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
   zone: '<path d="M3 6.2V4.6C3 3.7 3.7 3 4.6 3h1.6M13.8 3h1.6c.9 0 1.6.7 1.6 1.6v1.6M17 13.8v1.6c0 .9-.7 1.6-1.6 1.6h-1.6M6.2 17H4.6c-.9 0-1.6-.7-1.6-1.6v-1.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><rect x="7" y="7" width="6" height="6" rx="1.3"/>',
+  go: '<path d="M17.2 2.3 2.9 8.2c-.7.3-.6 1.3.1 1.5l5.4 1.4 1.4 5.4c.2.7 1.2.8 1.5.1l5.9-14.3c.2-.5-.3-1-.8-.8z"/>',
   pin: '<path d="M10 1.6a6.2 6.2 0 0 1 6.2 6.2c0 4.3-4.6 8.6-5.5 9.6a.9.9 0 0 1-1.4 0c-.9-1-5.5-5.3-5.5-9.6A6.2 6.2 0 0 1 10 1.6zm0 3.9a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6z" fill-rule="evenodd"/>',
   vol: '<path d="M9.3 3.3c.6-.5 1.5-.1 1.5.7v12c0 .8-.9 1.2-1.5.7L5.6 13.6H3.4c-.8 0-1.4-.6-1.4-1.4V7.8c0-.8.6-1.4 1.4-1.4h2.2z"/><path d="M13.4 6.6a4.6 4.6 0 0 1 0 6.8M15.6 4.4a7.8 7.8 0 0 1 0 11.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
   clock: '<path d="M10 1.8a8.2 8.2 0 1 1 0 16.4 8.2 8.2 0 0 1 0-16.4zm0 1.8a6.4 6.4 0 1 0 0 12.8 6.4 6.4 0 0 0 0-12.8zm0 1.6c.5 0 .9.4.9.9v3.5l2.4 1.4a.9.9 0 1 1-.9 1.6l-2.8-1.7a.9.9 0 0 1-.5-.8v-4c0-.5.4-.9.9-.9z"/>',
@@ -1267,6 +1268,7 @@ const HTML = `
         </div>
         <div class="maptools">
           <button class="lg round rbtn" data-act="zone" aria-label="Zone clean: draw a rectangle on the plan" aria-pressed="false">${svg("zone")}</button>
+          <button class="lg round rbtn" data-act="goto" aria-label="Go to: tap a spot on the plan" aria-pressed="false">${svg("go")}</button>
           <button class="lg round rbtn" data-act="layers" aria-label="Map layers" aria-expanded="false" hidden>${svg("layers")}</button>
           <button class="lg round rbtn" data-act="locate" data-pk="locate" aria-label="Locate robot">${svg("pin")}</button>
           <button class="lg round rbtn" data-act="vol" aria-label="Robot volume" aria-expanded="false">${svg("vol")}</button>
@@ -1736,15 +1738,19 @@ class MovaGlassCard extends HTMLElement {
       case "dnd": if (this.ok("dnd")) this.call("dnd", "switch", this.sv("dnd") === "on" ? "turn_off" : "turn_on", {}, { entity_id: E.dnd }); break;
       case "vol": { const p = this.$(".volpop"), open = !p.classList.contains("on"); p.classList.toggle("on", open); b.setAttribute("aria-expanded", open); this._update(true); break; }
       case "zone": this._zoneMode(!this._zoning); break;
+      case "goto": this._gotoMode(!this._going); break;
       case "layers": { const p = this.$(".laypop"), open = !p.classList.contains("on"); p.classList.toggle("on", open); b.setAttribute("aria-expanded", open); this._layMenu(); this._placeTools(); break; }
       case "layer": { const L = this._lay, k = b.dataset.k; L[k] = !L[k]; try { localStorage.setItem("mova-glass-layers", JSON.stringify(L)); } catch (e) { /* private mode */ } if (!L.found) this._find(null); this._layMenu(); this._update(true); break; }
       case "find": this._find(b.dataset.i === "" ? null : +b.dataset.i); break;
       case "findbig": this.$(".find").classList.toggle("big"); break;
-      case "unsel": this._sel = []; this._zone = null; this._update(true); break;
+      case "unsel": this._sel = []; this._zone = null; this._pin = null; this._update(true); break;
       case "floor": this._goFloor(b.dataset.id); break;
       case "clean":
         if (this._away) break;
-        if (this._zone) {
+        if (this._pin) {
+          const [x, y] = this._pin.map(Math.round);
+          if (this.call("clean", "vacuum", "send_command", { command: "goto", params: { x, y } }, vac)) this._gotoMode(false);
+        } else if (this._zone) {
           const z = this._zone, box = [Math.min(z[0], z[2]), Math.min(z[1], z[3]), Math.max(z[0], z[2]), Math.max(z[1], z[3])].map(Math.round);
           if (this.call("clean", "vacuum", "send_command", { command: "clean_zone", params: { zones: [box] } }, vac)) { this._zone = null; this._zoneMode(false); }
         } else if (this._sel.length) {
@@ -1763,9 +1769,17 @@ class MovaGlassCard extends HTMLElement {
 
   // ---------- map pane ----------
   _zoneMode(on) {
+    if (on) this._gotoMode(false);
     this._zoning = on; this.$(".screen").classList.toggle("zoning", on);
     this.$('[data-act="zone"]').setAttribute("aria-pressed", on);
     if (on) this._sel = []; else this._zone = null;
+    this._update(true);
+  }
+  _gotoMode(on) {
+    if (on && this._zoning) this._zoneMode(false);
+    this._going = on; this._pin = null; this.$(".screen").classList.toggle("going", on);
+    const b = this.$('[data-act="goto"]'); if (b) b.setAttribute("aria-pressed", on);
+    if (on) this._sel = [];
     this._update(true);
   }
   _SP(x, y) { const M = this._M, PS = this._PS; return this._ROT ? [(M.maxY - y) * PS, (M.maxX - x) * PS] : [(x - M.minX) * PS, (M.maxY - y) * PS]; }
@@ -1782,6 +1796,7 @@ class MovaGlassCard extends HTMLElement {
       const d = this._pd; this._pd = null; if (!d || d.id !== ev.pointerId) return;
       const moved = Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1]);
       if (this._zoning) { if (moved < 8) this._zone = null; this._update(true); return; }
+      if (this._going) { if (moved <= 10 && !this._away) this._pin = this._PW(...d.b); this._update(true); return; }
       if (moved > 10) return;
       const pin = this._pinAt(...d.b); if (pin != null) { this._find(pin); return; }
       if (this._fi != null) this._find(null);
@@ -1812,7 +1827,7 @@ class MovaGlassCard extends HTMLElement {
     if (cleaning) this._fl = null;
     const H = this._ht, rec = H && H.rec, trk = this._hsel && this._tmap ? this._tmap.get(+this._hsel) : null, own = rec && this._fl == null ? H.M : null;
     const f = own ? { M: own } : this._floorOf(this._fl) || this._floorOf(rec ? rec.map_id : trk) || this._floorOf(this.attr("map", "map_id")) || (this._F || [])[0];
-    if (f && f.M !== this._M) { this._M = f.M; this._sel = []; this._zone = null; if (this._zoning) { this._zoning = false; this.$(".screen").classList.remove("zoning"); this.$('[data-act="zone"]').setAttribute("aria-pressed", false); } }
+    if (f && f.M !== this._M) { this._M = f.M; this._sel = []; this._zone = null; this._pin = null; if (this._zoning) { this._zoning = false; this.$(".screen").classList.remove("zoning"); this.$('[data-act="zone"]').setAttribute("aria-pressed", false); } if (this._going) { this._going = false; this.$(".screen").classList.remove("going"); this.$('[data-act="goto"]').setAttribute("aria-pressed", false); } }
     this._own = !!own;
     // what is loaded belongs to a map the card does not have: a past clean's, or the latest clean when that was on another floor
     const M = this._M, last = this._tracks && this._tmap ? this._tmap.get(this._tracks[0]) : null, not = (id) => String(id) !== String(M.map_id);
@@ -1887,6 +1902,7 @@ class MovaGlassCard extends HTMLElement {
     this.$('[data-act="vol"]').disabled = !this.online;
     this.$('[data-act="locate"]').disabled = !this.online;
     this.$('[data-act="zone"]').disabled = !this.online || other;
+    this.$('[data-act="goto"]').disabled = !this.online || other;
     this.$('.callout [data-act="clean"]').disabled = !this.online;
     const wrap = this.$(".planwrap"); if (!wrap.offsetWidth) { this._planKey = null; return; }
     const robotIn = docked && this.online && !other;
@@ -1913,7 +1929,7 @@ class MovaGlassCard extends HTMLElement {
       f1.innerHTML = `<b>${esc(this._doing(ph))}</b>${this.ok("room") && rid != null ? " · " + esc(this.roomName(rid, this.attr("room", "room_name"))) : ""}`;
       f2.innerHTML = [this.ok("area") && `<b>${Math.round(this.num("area"))} m²</b>`, this.ok("time") && `<b>${Math.round(this.num("time"))} min</b>`].filter(Boolean).join(" · ");
     } else {
-      f1.innerHTML = this._zoning ? "<b>Zone</b> · drag a rectangle, then Clean zone" : this._ht ? "" : away ? `The robot is on <b>${esc(this._floorOf(mp.mapId).name)}</b>` : other ? "Rooms cannot be picked on this map" : (n => n ? `<b>${n} room${n > 1 ? "s" : ""}</b> · tap a room to clean it` : "")(M.rooms.filter((r) => r.id > 0).length); // a past clean: its line and the menu need the room
+      f1.innerHTML = this._zoning ? "<b>Zone</b> · drag a rectangle, then Clean zone" : this._going ? "<b>Go to</b> · tap a spot, then Go here" : this._ht ? "" : away ? `The robot is on <b>${esc(this._floorOf(mp.mapId).name)}</b>` : other ? "Rooms cannot be picked on this map" : (n => n ? `<b>${n} room${n > 1 ? "s" : ""}</b> · tap a room to clean it` : "")(M.rooms.filter((r) => r.id > 0).length); // a past clean: its line and the menu need the room
       if (this._ht && this._ht.rec && this.$(".screen").classList.contains("phone")) f1.innerHTML = [this._ht.rec.area != null && `<b>${+this._ht.rec.area} m²</b>`, `<b>${+this._ht.rec.minutes || 0} min</b>`].filter(Boolean).join(" · "); // f2 is not shown there
       f2.innerHTML = this._ht ? this._trackLine() : away ? "No cleans here yet" : this._lastClean();
     }
@@ -2020,13 +2036,18 @@ class MovaGlassCard extends HTMLElement {
   _callout(named) {
     const co = this.$(".callout"), st = this.$(".ov .stem"), anc = this.$(".ov .anchor"), M = this._M, on = this.online;
     const rooms = this._sel.map((id) => M.rooms.find((r) => r.id === id)).filter(Boolean);
-    const show = !!this._zone || rooms.length > 0;
+    const show = !!this._pin || !!this._zone || rooms.length > 0;
     co.classList.toggle("on", show); st.style.display = anc.style.display = show ? "" : "none";
     const low = this._coLow(); this.$(".pfoot").classList.toggle("under", show && low);
     if (!show) return;
     const go = co.querySelector(".go");
     let ax, ay;
-    if (this._zone) {
+    if (this._pin) {
+      const [x, y] = this._pin, room = M.rooms.find((r) => inPoly(x, y, r.poly));
+      co.querySelector("b").textContent = "Go to"; co.querySelector("small").textContent = room ? room.name : "This spot";
+      go.textContent = "Go here"; go.disabled = !on;
+      [ax, ay] = this._SP(x, y);
+    } else if (this._zone) {
       const z = this._zone, w = Math.abs(z[2] - z[0]), h = Math.abs(z[3] - z[1]);
       co.querySelector("b").textContent = "Zone"; co.querySelector("small").textContent = `${(w / 1000).toFixed(1)} × ${(h / 1000).toFixed(1)} m`;
       go.textContent = "Clean zone"; go.disabled = !on || w <= 100 || h <= 100; // the add-on refuses a side of 100 mm or less
