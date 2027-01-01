@@ -71,7 +71,7 @@ floors:
     plan: {"map_id":4, ...}   # upstairs.json; room_names, label_points, hide_furniture and fixtures can stand beside it
 ```
 
-The card then shows a switch with the floors, a dot at the one the robot is on. It opens on the robot's floor, a past clean opens on the floor it was made on, and picking a floor shows its newest clean. Rooms and zones can be picked on the robot's own floor only, because room ids repeat between maps.
+The card then shows a switch with the floors, a dot at the one the robot is on. It opens on the robot's floor, a past clean opens on the floor it was made on, and picking a floor shows its newest clean. Rooms and zones can be picked on the robot's own floor only, because room ids repeat between maps. A drawn zone can be dragged to move it; a drag outside it draws a new rectangle.
 
 `python3 card/export_plan.py --self-check` tests the script.
 

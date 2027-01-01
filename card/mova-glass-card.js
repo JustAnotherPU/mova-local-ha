@@ -298,6 +298,7 @@ svg.g{width:20px;height:20px;flex:none;fill:currentColor}
 .day .plan .glow{display:none}
 .plan>svg{position:absolute;left:0;top:0;overflow:visible;cursor:pointer}
 .zoning .plan>svg{cursor:crosshair}
+.zoning .ov .zone{cursor:move}
 .sel{fill:none;stroke:rgba(255,255,255,.95);stroke-width:1.6;filter:drop-shadow(0 0 2px rgba(10,132,255,1)) drop-shadow(0 0 8px rgba(10,132,255,.8))}
 .cur{fill:rgba(10,132,255,.12);stroke:rgba(120,190,255,.9);stroke-width:1.2;stroke-dasharray:5 4}
 .zone{fill:rgba(10,132,255,.16);stroke:#fff;stroke-width:1.6;stroke-dasharray:6 4;filter:drop-shadow(0 0 3px rgba(10,132,255,.9))}
@@ -1773,15 +1774,26 @@ class MovaGlassCard extends HTMLElement {
   _bindPlan() {
     const ov = this.$(".ov");
     const pt = (ev) => { const r = ov.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
-    ov.addEventListener("pointerdown", (ev) => { if (!this._M || !this._PS) return; this._pd = { id: ev.pointerId, a: pt(ev), b: pt(ev) }; if (this._zoning) { ov.setPointerCapture(ev.pointerId); ev.preventDefault(); } });
+    ov.addEventListener("pointerdown", (ev) => {
+      if (!this._M || !this._PS) return;
+      const a = pt(ev); this._pd = { id: ev.pointerId, a, b: a, move: null };
+      if (this._zoning) {
+        ov.setPointerCapture(ev.pointerId); ev.preventDefault();
+        if (this._zone && this._zoneHit(...a)) { const [x, y] = this._PW(...a); this._pd.move = { z: this._zone.slice(), x, y }; }
+      }
+    });
     ov.addEventListener("pointermove", (ev) => {
       if (!this._pd || this._pd.id !== ev.pointerId) return; this._pd.b = pt(ev);
-      if (this._zoning) { const [a, b] = [this._PW(...this._pd.a), this._PW(...this._pd.b)]; this._zone = [a[0], a[1], b[0], b[1]]; this._drawZone(); }
+      if (!this._zoning) return;
+      if (this._pd.move) {
+        const [x, y] = this._PW(...this._pd.b), z = this._pd.move.z, dx = x - this._pd.move.x, dy = y - this._pd.move.y;
+        this._zone = this._clampZone([z[0] + dx, z[1] + dy, z[2] + dx, z[3] + dy]); this._drawZone(); this._callout();
+      } else { const [a, b] = [this._PW(...this._pd.a), this._PW(...this._pd.b)]; this._zone = [a[0], a[1], b[0], b[1]]; this._drawZone(); }
     });
     ov.addEventListener("pointerup", (ev) => {
       const d = this._pd; this._pd = null; if (!d || d.id !== ev.pointerId) return;
       const moved = Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1]);
-      if (this._zoning) { if (moved < 8) this._zone = null; this._update(true); return; }
+      if (this._zoning) { if (!d.move && moved < 8) this._zone = null; this._update(true); return; }
       if (moved > 10) return;
       const pin = this._pinAt(...d.b); if (pin != null) { this._find(pin); return; }
       if (this._fi != null) this._find(null);
@@ -1790,7 +1802,19 @@ class MovaGlassCard extends HTMLElement {
       if (!room) { this._sel = []; } else { const i = this._sel.indexOf(room.id); i >= 0 ? this._sel.splice(i, 1) : this._sel.push(room.id); }
       this._update(true);
     });
-    ov.addEventListener("pointercancel", () => { this._pd = null; });
+    ov.addEventListener("pointercancel", () => { if (this._pd && this._pd.move) { this._zone = this._pd.move.z; this._drawZone(); } this._pd = null; });
+  }
+  _zoneHit(sx, sy) {
+    const z = this._zone; if (!z) return false;
+    const a = this._SP(z[0], z[1]), b = this._SP(z[2], z[3]), pad = 10;
+    return sx >= Math.min(a[0], b[0]) - pad && sx <= Math.max(a[0], b[0]) + pad && sy >= Math.min(a[1], b[1]) - pad && sy <= Math.max(a[1], b[1]) + pad;
+  }
+  _clampZone(z) {
+    const M = this._M; let x0 = Math.min(z[0], z[2]), x1 = Math.max(z[0], z[2]), y0 = Math.min(z[1], z[3]), y1 = Math.max(z[1], z[3]);
+    const w = x1 - x0, h = y1 - y0;
+    if (w >= M.maxX - M.minX) { x0 = M.minX; x1 = M.maxX; } else if (x0 < M.minX) { x0 = M.minX; x1 = x0 + w; } else if (x1 > M.maxX) { x1 = M.maxX; x0 = x1 - w; }
+    if (h >= M.maxY - M.minY) { y0 = M.minY; y1 = M.maxY; } else if (y0 < M.minY) { y0 = M.minY; y1 = y0 + h; } else if (y1 > M.maxY) { y1 = M.maxY; y0 = y1 - h; }
+    return [x0, y0, x1, y1];
   }
   _drawZone() {
     const z = this._zone, r = this.$(".ov .zone");
@@ -1913,7 +1937,7 @@ class MovaGlassCard extends HTMLElement {
       f1.innerHTML = `<b>${esc(this._doing(ph))}</b>${this.ok("room") && rid != null ? " · " + esc(this.roomName(rid, this.attr("room", "room_name"))) : ""}`;
       f2.innerHTML = [this.ok("area") && `<b>${Math.round(this.num("area"))} m²</b>`, this.ok("time") && `<b>${Math.round(this.num("time"))} min</b>`].filter(Boolean).join(" · ");
     } else {
-      f1.innerHTML = this._zoning ? "<b>Zone</b> · drag a rectangle, then Clean zone" : this._ht ? "" : away ? `The robot is on <b>${esc(this._floorOf(mp.mapId).name)}</b>` : other ? "Rooms cannot be picked on this map" : (n => n ? `<b>${n} room${n > 1 ? "s" : ""}</b> · tap a room to clean it` : "")(M.rooms.filter((r) => r.id > 0).length); // a past clean: its line and the menu need the room
+      f1.innerHTML = this._zoning ? "<b>Zone</b> · drag a rectangle, drag it to move, then Clean zone" : this._ht ? "" : away ? `The robot is on <b>${esc(this._floorOf(mp.mapId).name)}</b>` : other ? "Rooms cannot be picked on this map" : (n => n ? `<b>${n} room${n > 1 ? "s" : ""}</b> · tap a room to clean it` : "")(M.rooms.filter((r) => r.id > 0).length); // a past clean: its line and the menu need the room
       if (this._ht && this._ht.rec && this.$(".screen").classList.contains("phone")) f1.innerHTML = [this._ht.rec.area != null && `<b>${+this._ht.rec.area} m²</b>`, `<b>${+this._ht.rec.minutes || 0} min</b>`].filter(Boolean).join(" · "); // f2 is not shown there
       f2.innerHTML = this._ht ? this._trackLine() : away ? "No cleans here yet" : this._lastClean();
     }
