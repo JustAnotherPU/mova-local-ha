@@ -1743,12 +1743,12 @@ class MovaGlassCard extends HTMLElement {
       case "layer": { const L = this._lay, k = b.dataset.k; L[k] = !L[k]; try { localStorage.setItem("mova-glass-layers", JSON.stringify(L)); } catch (e) { /* private mode */ } if (!L.found) this._find(null); this._layMenu(); this._update(true); break; }
       case "find": this._find(b.dataset.i === "" ? null : +b.dataset.i); break;
       case "findbig": this.$(".find").classList.toggle("big"); break;
-      case "unsel": this._sel = []; this._zone = null; this._pin = null; this._update(true); break;
+      case "unsel": this._sel = []; this._zone = null; this._goto = null; this._update(true); break;
       case "floor": this._goFloor(b.dataset.id); break;
       case "clean":
         if (this._away) break;
-        if (this._pin) {
-          const [x, y] = this._pin.map(Math.round);
+        if (this._goto) {
+          const [x, y] = this._goto.map(Math.round);
           if (this.call("clean", "vacuum", "send_command", { command: "goto", params: { x, y } }, vac)) this._gotoMode(false);
         } else if (this._zone) {
           const z = this._zone, box = [Math.min(z[0], z[2]), Math.min(z[1], z[3]), Math.max(z[0], z[2]), Math.max(z[1], z[3])].map(Math.round);
@@ -1777,7 +1777,7 @@ class MovaGlassCard extends HTMLElement {
   }
   _gotoMode(on) {
     if (on && this._zoning) this._zoneMode(false);
-    this._going = on; this._pin = null; this.$(".screen").classList.toggle("going", on);
+    this._going = on; this._goto = null; this.$(".screen").classList.toggle("going", on);
     const b = this.$('[data-act="goto"]'); if (b) b.setAttribute("aria-pressed", on);
     if (on) this._sel = [];
     this._update(true);
@@ -1796,7 +1796,7 @@ class MovaGlassCard extends HTMLElement {
       const d = this._pd; this._pd = null; if (!d || d.id !== ev.pointerId) return;
       const moved = Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1]);
       if (this._zoning) { if (moved < 8) this._zone = null; this._update(true); return; }
-      if (this._going) { if (moved <= 10 && !this._away) this._pin = this._PW(...d.b); this._update(true); return; }
+      if (this._going) { if (moved <= 10 && !this._away) this._goto = this._PW(...d.b); this._update(true); return; }
       if (moved > 10) return;
       const pin = this._pinAt(...d.b); if (pin != null) { this._find(pin); return; }
       if (this._fi != null) this._find(null);
@@ -1827,7 +1827,7 @@ class MovaGlassCard extends HTMLElement {
     if (cleaning) this._fl = null;
     const H = this._ht, rec = H && H.rec, trk = this._hsel && this._tmap ? this._tmap.get(+this._hsel) : null, own = rec && this._fl == null ? H.M : null;
     const f = own ? { M: own } : this._floorOf(this._fl) || this._floorOf(rec ? rec.map_id : trk) || this._floorOf(this.attr("map", "map_id")) || (this._F || [])[0];
-    if (f && f.M !== this._M) { this._M = f.M; this._sel = []; this._zone = null; this._pin = null; if (this._zoning) { this._zoning = false; this.$(".screen").classList.remove("zoning"); this.$('[data-act="zone"]').setAttribute("aria-pressed", false); } if (this._going) { this._going = false; this.$(".screen").classList.remove("going"); this.$('[data-act="goto"]').setAttribute("aria-pressed", false); } }
+    if (f && f.M !== this._M) { this._M = f.M; this._sel = []; this._zone = null; this._goto = null; if (this._zoning) { this._zoning = false; this.$(".screen").classList.remove("zoning"); this.$('[data-act="zone"]').setAttribute("aria-pressed", false); } if (this._going) { this._going = false; this.$(".screen").classList.remove("going"); this.$('[data-act="goto"]').setAttribute("aria-pressed", false); } }
     this._own = !!own;
     // what is loaded belongs to a map the card does not have: a past clean's, or the latest clean when that was on another floor
     const M = this._M, last = this._tracks && this._tmap ? this._tmap.get(this._tracks[0]) : null, not = (id) => String(id) !== String(M.map_id);
@@ -2036,14 +2036,14 @@ class MovaGlassCard extends HTMLElement {
   _callout(named) {
     const co = this.$(".callout"), st = this.$(".ov .stem"), anc = this.$(".ov .anchor"), M = this._M, on = this.online;
     const rooms = this._sel.map((id) => M.rooms.find((r) => r.id === id)).filter(Boolean);
-    const show = !!this._pin || !!this._zone || rooms.length > 0;
+    const show = !!this._goto || !!this._zone || rooms.length > 0;
     co.classList.toggle("on", show); st.style.display = anc.style.display = show ? "" : "none";
     const low = this._coLow(); this.$(".pfoot").classList.toggle("under", show && low);
     if (!show) return;
     const go = co.querySelector(".go");
     let ax, ay;
-    if (this._pin) {
-      const [x, y] = this._pin, room = M.rooms.find((r) => inPoly(x, y, r.poly));
+    if (this._goto) {
+      const [x, y] = this._goto, room = M.rooms.find((r) => inPoly(x, y, r.poly));
       co.querySelector("b").textContent = "Go to"; co.querySelector("small").textContent = room ? room.name : "This spot";
       go.textContent = "Go here"; go.disabled = !on;
       [ax, ay] = this._SP(x, y);
