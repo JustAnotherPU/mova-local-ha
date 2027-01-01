@@ -113,6 +113,8 @@ svg.g{width:20px;height:20px;flex:none;fill:currentColor}
 /* the machine */
 .machine{position:absolute;left:0;top:0;width:336px;aspect-ratio:900/1085}
 .machine img{position:absolute;left:0;top:0;width:100%;height:100%}
+.custom-station .machine .tank,.custom-station .machine .halo,.custom-station .machine .occl,
+.custom-station .machine .warm,.custom-station .machine .shade{display:none}
 .machine .photo{filter:brightness(.80) contrast(1.06) saturate(.95)}
 .day .machine .photo{filter:brightness(.99) contrast(1.02)}
 .machine .shade{filter:brightness(0);opacity:.55;clip-path:inset(0 round 4%);
@@ -1212,6 +1214,24 @@ function stationImages() {
   return STATION.loading;
 }
 
+// Custom pictures are displayed as supplied: paintBay and trimAlpha only fit station.png.
+// Their dimensions also determine the station's layout, so wide docks keep their proportions.
+function customStationImages(card, config) {
+  const docked = config.station_image, away = config.station_image_away || docked;
+  const key = `${docked}\n${away}`;
+  if (card._stationKey === key) return;
+  card._stationKey = key;
+  card._stationPics = { docked, away };
+  card._stationRatio = 1085 / 900;
+  const im = new Image();
+  im.onload = () => {
+    if (card._stationKey !== key) return;
+    card._stationRatio = im.naturalHeight / im.naturalWidth || 1085 / 900;
+    if (card._root) card._full();
+  };
+  im.src = docked;
+}
+
 const HTML = `
 <div class="screen" part="screen">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs class="defs">
@@ -1371,6 +1391,11 @@ class MovaGlassCard extends HTMLElement {
     this._F = own ? [{ M: own, name: config.floor_name, cfg: config }, ...more].filter((f) => f.M).map((f) => ({ M: f.M, name: f.name || `Map ${f.M.map_id}`, gen: !f.name, cfg: f.cfg })) : []; // gen: the robot's own name for it is better
     this._Fc = this._F; this._flKey = null; this._flT = 0; clearTimeout(this._flW); this._flW = null; this._saved = null; this._M = own; this._zKey = null; this._fl = null;
     this._planKey = null; this._sel = []; this._zone = null;
+    if (config.station_image) customStationImages(this, config);
+    else {
+      this._stationKey = null; this._stationPics = STATION; this._stationRatio = 1085 / 900;
+      if (this._root) stationImages().then(() => this._update());
+    }
     if (this._root) this._full();
   }
 
@@ -1451,7 +1476,8 @@ class MovaGlassCard extends HTMLElement {
     const vin = this.$(".volpop input");
     vin.addEventListener("input", () => { this.$(".volpop b").textContent = vin.value; });
     vin.addEventListener("change", () => this.call("vol", "number", "set_value", { value: +vin.value }, { entity_id: this._e.volume }));
-    stationImages().then(() => this._update());
+    if (this._cfg && this._cfg.station_image) this._update();
+    else stationImages().then(() => this._update());
   }
 
   // ---------- layout: the card's own size decides wide, mid (two-row dock) or phone ----------
@@ -1464,6 +1490,7 @@ class MovaGlassCard extends HTMLElement {
   _full() {
     if (!this._root || !this._cfg) return;
     const scr = this.$(".screen");
+    scr.classList.toggle("custom-station", !!this._cfg.station_image);
     if (this._cfg.height) scr.style.height = this._cfg.height;
     // dvh: on iPhone 100vh reaches behind the browser's toolbar and hides the tab bar
     else if (this.getBoundingClientRect().height < 300) scr.style.height = `calc(${window.CSS && CSS.supports("height", "100dvh") ? "100dvh" : "100vh"} - var(--header-height, 56px) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))`;
@@ -1496,12 +1523,13 @@ class MovaGlassCard extends HTMLElement {
   _layout() {
     const scr = this.$(".screen"), W = this._W, H = this._H, phone = this._phone;
     const mach = this.$(".machine"), sa = this.$(".stacts"), gd = this.$(".ground"), main = this.$(".main"), dock = this.$(".dock");
+    const ratio = this._stationRatio || 1085 / 900;
     let mw, mx, my;
     if (this._tall) { // portrait: station top right under the title, its buttons on the same floor line at the left, panel full width below
       const st = this.$(".state"), h1 = st.querySelector("h1");
       mw = Math.min(165, W * .25); mx = W - 32 - mw / 2; my = st.offsetTop + h1.offsetTop + h1.offsetHeight + 14;
       st.style.maxWidth = (mx - mw / 2 - 56) + "px";
-      main.style.left = ""; main.style.bottom = (dock.offsetHeight + 34) + "px"; main.style.top = Math.round(my + mw * 1.2056 * .985 + 30) + "px";
+      main.style.left = ""; main.style.bottom = (dock.offsetHeight + 34) + "px"; main.style.top = Math.round(my + mw * ratio * .985 + 30) + "px";
     } else if (!phone) {
       const cmp = scr.classList.contains("compact"); // Duo open on its side: a wider left column for a bigger station (0.1.17)
       const mainL = Math.round(W >= 1200 ? Math.max(W * .506, W - 760) : W * (cmp ? .5 : .47));
@@ -1509,8 +1537,8 @@ class MovaGlassCard extends HTMLElement {
       this.$(".state").style.maxWidth = (mainL - 60) + "px"; // before measuring it: the subtitle wraps on the Duo
       const dockTop = H - 20 - dock.offsetHeight, stateBottom = this.$(".state").offsetTop + this.$(".state").offsetHeight;
       const top = stateBottom + (cmp ? 4 : 28), feetMax = dockTop - (cmp ? 10 + 40 + 8 : 24 + 44 + 22); // compact: tight gaps, a bigger station (0.1.21) // station buttons (44, compact 40) sit 22 (14) below the feet, 24 (16) above the dock
-      mw = Math.min(520, (feetMax - top) / (1.2056 * .985), mainL - 80);
-      mx = cmp ? mainL / 2 : Math.max(mw / 2 + 40, Math.min(320, mainL / 2)); my = top + Math.max(0, (feetMax - top - mw * 1.2056 * .985) / 2); // compact: centred between the screen edge and the panel
+      mw = Math.min(520, (feetMax - top) / (ratio * .985), mainL - 80);
+      mx = cmp ? mainL / 2 : Math.max(mw / 2 + 40, Math.min(320, mainL / 2)); my = top + Math.max(0, (feetMax - top - mw * ratio * .985) / 2); // compact: centred between the screen edge and the panel
     } else {
       main.style.left = main.style.bottom = "";
       this.$(".state").style.maxWidth = scr.classList.contains("low") ? (dock.offsetLeft - 38) + "px" : ""; // before measuring it
@@ -1518,23 +1546,24 @@ class MovaGlassCard extends HTMLElement {
       let top = stateBottom + 40, avail = dockTop - (16 + 44 + 14) - top;
       const tight = avail < 134; scr.classList.toggle("tight", tight); // short phone screen: tighten so the station buttons clear Start
       if (tight) { top = stateBottom + 10; avail += 30; }
-      mw = Math.max(90, Math.min(268, avail * 900 / 1085, W - 32));
-      mx = W / 2; my = top + Math.max(0, (avail - mw * 1085 / 900) / 2);
+      mw = Math.max(90, Math.min(268, avail / ratio, W - 32));
+      mx = W / 2; my = top + Math.max(0, (avail - mw * ratio) / 2);
       if (scr.classList.contains("land")) { // short landscape: the station fills the column left of the controls
         top = stateBottom + 12; avail = H - 104 - top;
-        mw = Math.min(avail * 900 / 1085, dock.offsetLeft - 32); mx = dock.offsetLeft / 2; my = top + Math.max(0, (avail - mw * 1085 / 900) / 2);
+        mw = Math.min(avail / ratio, dock.offsetLeft - 32); mx = dock.offsetLeft / 2; my = top + Math.max(0, (avail - mw * ratio) / 2);
       }
       if (cov) { // folded Duo: the station takes everything between the title, the column under the clock and the controls
         const R = W - 92; top = stateBottom + 8; avail = dock.offsetTop - 14 - top;
-        mw = Math.min(avail * 900 / 1085, R - 24); mx = R / 2 + 4; my = top + (avail - mw * 1085 / 900);
+        mw = Math.min(avail / ratio, R - 24); mx = R / 2 + 4; my = top + (avail - mw * ratio);
         scr.classList.remove("tight");
       }
     }
     mw = Math.max(phone ? 90 : 110, mw);
     mach.classList.toggle("big", mw >= 490); // room for "Clean water · OK" in every window
     mach.classList.toggle("tiny", mw < 240);
+    mach.style.aspectRatio = `1 / ${ratio}`;
     mach.style.width = mw + "px"; mach.style.left = (mx - mw / 2) + "px"; mach.style.top = my + "px"; mach.style.setProperty("--mw", mw + "px");
-    const mh = mw * 1085 / 900, feet = my + mh * .985;
+    const mh = mw * ratio, feet = my + mh * .985;
     gd.style.left = mx + "px"; gd.style.top = feet + "px"; gd.style.width = mw * .98 + "px";
     sa.style.left = mx + "px"; sa.style.top = (feet + (this._tall || phone ? 14 : scr.classList.contains("compact") ? 8 : 22)) + "px";
     sa.classList.remove("noicon"); if (!phone && !this._tall && sa.offsetWidth > 2 * Math.min(mx, this.$(".main").offsetLeft - mx) - 32) sa.classList.add("noicon"); // 16 px clear of the edge and the panel
@@ -1653,9 +1682,10 @@ class MovaGlassCard extends HTMLElement {
   }
   _look(key) { const s = this.sv(key); const t = TANKS[key][s]; return t || (BAD.has(s) ? ["–", "off"] : [nice(String(s).replace(/_/g, " ")), "warn"]); }
   _station(ph, docked) {
-    const img = docked ? STATION.docked : STATION.away;
+    const pics = this._stationPics || STATION;
+    const img = docked ? pics.docked : pics.away;
     if (img != null && this._img !== img) { this._img = img; this.$$(".machine img").forEach((e) => { e.src = img; }); }
-    this.$(".machine").setAttribute("aria-label", `MOVA station, robot ${docked ? "docked" : ph.key === "returning" ? "returning" : "out"}`);
+    this.$(".machine").setAttribute("aria-label", `Robot station, robot ${docked ? "docked" : ph.key === "returning" ? "returning" : "out"}`);
     const bq = this.$(".bayq"); bq.querySelector("span").textContent = ph.key === "returning" ? "Returning" : "Robot away";
     // the robot reports one detergent state for both compartments (standard + pet odor)
     [["dirty_water_tank_status", "dirty", "Dirty water"], ["clean_water_tank_status", "clean", "Clean water"], ["dust_bag_status", "bag", "Dust bag"], ["detergent_status", "det", "Detergent pod (standard and pet odor)"]].forEach(([k, c, n]) => {
