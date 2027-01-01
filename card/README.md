@@ -2,7 +2,7 @@
 
 A Lovelace card for a robot run by this add-on: the station with the robot docked or away, the floor plan with tappable rooms, a Drive tab with live video and a joystick, and the care and station state. It is one JavaScript file and one picture, with no build step.
 
-It reads the entities the add-on publishes (`<domain>.<entity_prefix>_<suffix>`), so it works with the `entity_prefix` of any robot the add-on runs, MOVA or Dreame. The station picture is the MOVA V50's whatever the model.
+It reads the entities the add-on publishes (`<domain>.<entity_prefix>_<suffix>`), so it works with the `entity_prefix` of any robot the add-on runs, MOVA or Dreame. By default, the station picture is the MOVA V50's. You can supply your own pictures for another model.
 
 For a simpler card on one screen, built around a drawing of the dock, see [dock-card/](dock-card/README.md).
 
@@ -90,6 +90,8 @@ The same package adds what a clean found. A button beside the map opens the laye
 | `entity_prefix` | `mova_v50` | entities are `<domain>.<prefix>_<suffix>` |
 | `entities` | | override single entities: `{battery_level: sensor.x}` (key = suffix, `""` for the vacuum) |
 | `camera_entity` | `camera.<prefix>_realtime` | live video on the Drive tab |
+| `station_image` | `station.png` | URL of a docked station picture, e.g. `/local/mova-glass/my-station-docked.png`. The card uses its image dimensions to keep the station's proportions and hides the MOVA-specific tank overlays. |
+| `station_image_away` | `station_image` | matching picture with the robot away, preferably the same dimensions |
 | `plan` | the robot's map | output of `export_plan.py`; without it the card fetches the maps (above) |
 | `floor_name` | the map's name | the name of the floor in `plan`, shown when there are more |
 | `floors` | none | options for the saved maps: a list of `map_id` or `plan`, with `name`, `hide` and the options below (above) |
@@ -100,6 +102,15 @@ The same package adds what a clean found. A button beside the map opens the laye
 | `theme` | `auto` | `auto` follows Home Assistant's dark mode, or `day` / `evening` |
 | `height` | | CSS height of the card, e.g. `800px` |
 
+For a robot with a different station, put two matching pictures in `/config/www/mova-glass/` and add these keys to the card:
+
+```yaml
+station_image: /local/mova-glass/my-station-docked.png
+station_image_away: /local/mova-glass/my-station-away.png
+```
+
+The second picture is optional; without it the docked picture stays visible when the robot is away. Custom pictures hide the tank windows and indicator ring because their positions fit only the MOVA V50 picture. The station action buttons and status remain available.
+
 ## Layout
 
 The layout follows the card's size: tablet, phone in portrait or landscape, and the iPhone Duo folded or open.
@@ -107,4 +118,4 @@ The layout follows the card's size: tablet, phone in portrait or landscape, and 
 
 ## Pictures
 
-`station.png` is MOVA's product picture. It belongs to MOVA, not to this project, and the MIT licence does not cover it.
+`station.png` is MOVA's product picture. It belongs to MOVA, not to this project, and the MIT licence does not cover it. If you use custom station pictures, place them in Home Assistant's `/config/www/` and use their `/local/` URLs in the card config. Check the rights to pictures you provide.
