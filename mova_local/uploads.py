@@ -25,7 +25,7 @@ class Uploads:
         self.store = store
         self.device_ip = device_ip
         self.vault = vault
-        self.on_frame = on_frame  # called with the I-frame of a live map upload (/0, /1), see _live_frame
+        self.on_frame = on_frame  # called with the frame of a live map upload (/0, /1), see _live_frame
         self._warned = self._voice_warned = False
 
     async def handle(self, req):
