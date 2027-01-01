@@ -1,6 +1,6 @@
 # mova-glass-card
 
-A Lovelace card for a robot run by this add-on: the station with the robot docked or away, the floor plan with tappable rooms, a Drive tab with live video and a joystick, and the care and station state. It is one JavaScript file and one picture, with no build step.
+A Lovelace card for a robot run by this add-on: the station with the robot docked or away, the floor plan with tappable rooms, zones and a go-to spot, a Drive tab with live video and a joystick, and the care and station state. It is one JavaScript file and one picture, with no build step.
 
 It reads the entities the add-on publishes (`<domain>.<entity_prefix>_<suffix>`), so it works with the `entity_prefix` of any robot the add-on runs, MOVA or Dreame. The station picture is the MOVA V50's whatever the model.
 
@@ -71,7 +71,7 @@ floors:
     plan: {"map_id":4, ...}   # upstairs.json; room_names, label_points, hide_furniture and fixtures can stand beside it
 ```
 
-The card then shows a switch with the floors, a dot at the one the robot is on. It opens on the robot's floor, a past clean opens on the floor it was made on, and picking a floor shows its newest clean. Rooms and zones can be picked on the robot's own floor only, because room ids repeat between maps.
+The card then shows a switch with the floors, a dot at the one the robot is on. It opens on the robot's floor, a past clean opens on the floor it was made on, and picking a floor shows its newest clean. Rooms and zones can be picked on the robot's own floor only, because room ids repeat between maps. Go to works on that floor too: tap the button, tap a spot, then Go here. The robot drives there and stops.
 
 `python3 card/export_plan.py --self-check` tests the script.
 
