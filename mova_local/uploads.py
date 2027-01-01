@@ -123,14 +123,14 @@ def is_live_object(obj):
 
 
 def _live_frame(obj, path):
-    """The I-frame stored in a live map upload, else None. Never raises."""
+    """The frame stored in a live map upload, else None. Never raises. P-frames count: mid-clean the robot can switch
+    from 6.1 pushes to uploading every frame here (observed 21/12, about one per 3 s)."""
     if not is_live_object(obj):
         return None
     try:
-        frame = frames.decode(path.read_text())
+        return frames.decode(path.read_text())
     except (OSError, ValueError):  # UnicodeDecodeError is a ValueError
         return None
-    return frame if frame.frame_type == ord("I") else None
 
 
 def _stream(f, size):
