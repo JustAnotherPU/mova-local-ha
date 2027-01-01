@@ -327,23 +327,25 @@ def test_no_vault_copy_while_device_ip_is_empty(tmp_path):
 
 
 def test_live_map_upload_becomes_the_live_frame(tmp_path):
-    """Live 06/12: a docked robot uploads /1 by itself after a map edit; its I-frame feeds on_frame (robot only)."""
+    """Live 06/12: a docked robot uploads /1 by itself after a map edit; its I-frame or P-frame feeds on_frame (robot only)."""
     from mova_local import frames
     from test_mapedit import frame
     got = []
     store = Store(tmp_path)
     live = frames.encode(frame(7, {"suw": 0}))
     p_frame = frames.encode(frames.Frame(**{**frame(7, {}).__dict__, "frame_type": ord("P")}))
+    w_frame = frames.encode(frames.Frame(**{**frame(7, {}).__dict__, "frame_type": ord("W")}))
 
     async def go():
         u = Uploads(store, DEVICE, on_frame=got.append)
         for obj, body in ((f"ali_dreame//{DID}/1", live), (f"ali_dreame//{DID}/0", live)):
             assert (await u.handle(Req(MAP_PREFIX + obj, method="PUT", body=body.encode())))[0] == 200
         assert [f.map_id for f in got] == [7, 7]
-        for obj, body in ((f"ali_dreame//{DID}/9", live), (f"ali_dreame//{DID}/1", p_frame), (f"ali_dreame//{DID}/1", "x")):
+        for obj, body in ((f"ali_dreame//{DID}/9", live), (f"ali_dreame//{DID}/1", p_frame),
+                          (f"ali_dreame//{DID}/1", w_frame), (f"ali_dreame//{DID}/1", "x")):
             assert (await u.handle(Req(MAP_PREFIX + obj, method="PUT", body=body.encode())))[0] == 200
-        assert len(got) == 2  # saved list, P-frame and junk are not live I-frames
+        assert [f.frame_type for f in got[2:]] == [ord("P")]  # the saved list, W-frame and junk are not live frames
         anyone = Uploads(store, "", on_frame=got.append)  # no device_ip: any LAN host could upload
         assert (await anyone.handle(Req(MAP_PREFIX + f"ali_dreame//{DID}/1", method="PUT", body=live.encode())))[0] == 200
-        assert len(got) == 2
+        assert len(got) == 3
     run(go())
