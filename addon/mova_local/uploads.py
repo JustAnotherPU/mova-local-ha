@@ -25,7 +25,7 @@ class Uploads:
         self.store = store
         self.device_ip = device_ip
         self.vault = vault
-        self.on_frame = on_frame  # called with the frame of a live map upload (/0, /1), see _live_frame
+        self.on_frame = on_frame  # called with the I-frame or P-frame of a live map upload (/0, /1), see _live_frame
         self._warned = self._voice_warned = False
 
     async def handle(self, req):
@@ -123,14 +123,16 @@ def is_live_object(obj):
 
 
 def _live_frame(obj, path):
-    """The frame stored in a live map upload, else None. Never raises. P-frames count: mid-clean the robot can switch
-    from 6.1 pushes to uploading every frame here (observed 21/12, about one per 3 s)."""
+    """The I-frame or P-frame stored in a live map upload, else None. Never raises. P-frames count: mid-clean the robot
+    can switch from 6.1 pushes to uploading every frame here (observed 21/12, about one per 3 s). A W-frame is a history
+    map, not a live frame."""
     if not is_live_object(obj):
         return None
     try:
-        return frames.decode(path.read_text())
+        frame = frames.decode(path.read_text())
     except (OSError, ValueError):  # UnicodeDecodeError is a ValueError
         return None
+    return frame if frame.frame_type in (ord("I"), ord("P")) else None
 
 
 def _stream(f, size):
