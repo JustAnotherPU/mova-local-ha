@@ -2,17 +2,19 @@
 
 A Lovelace card for a robot run by this add-on: the station with the robot docked or away, the floor plan with tappable rooms, a Drive tab with live video and a joystick, and the care and station state. It is one JavaScript file and one picture, with no build step.
 
-It reads the entities the add-on publishes (`<domain>.<entity_prefix>_<suffix>`), so it works with the `entity_prefix` of any robot the add-on runs, MOVA or Dreame. The station picture is the MOVA V50's whatever the model.
+It reads the entities the add-on publishes (`<domain>.<entity_prefix>_<suffix>`), so it works with the `entity_prefix` of any robot the add-on runs, MOVA or Dreame. By default, the station picture is the MOVA V50's. You can supply your own pictures for another model.
 
 For a simpler card on one screen, built around a drawing of the dock, see [dock-card/](dock-card/README.md).
 
 ## Install
 
 1. Copy this `card/` folder to `/config/www/mova-glass/`. The card loads `station.png` from the folder it is served from, so keep the two files together.
-2. Settings > Dashboards > three-dot menu > Resources > Add resource: URL `/local/mova-glass/mova-glass-card.js?v=0.1.35`, type JavaScript module. Change `?v=` when you update the file, so browsers fetch the new one.
-3. Add a card with the YAML from `config.example.yaml`, then replace its `plan` with your own (below).
+2. Settings > Dashboards > three-dot menu > Resources > Add resource: URL `/local/mova-glass/mova-glass-card.js?v=0.1.35-editor2`, type JavaScript module. Change `?v=` when you update the file, so browsers fetch the new one.
+3. In the dashboard editor, choose **Add card → MOVA Glass Card**. Check the suggested vacuum and optionally select a live camera. Choose a floor, lighting and station placement in the visual editor. Save the card.
 
-The browser console shows `MOVA-GLASS-CARD 0.1.35` when it loaded.
+The editor uses Home Assistant's own form controls. On older frontends that load the form on demand, the basic form uses the prefix directly. Opening the editor again after Home Assistant loads the form enables the full picker. Advanced YAML settings, including manual plans, remain available. Automatic map loading needs the map package described below.
+
+The browser console shows `MOVA-GLASS-CARD 0.1.35-editor2` when it loaded.
 
 Optional parts of the Drive tab:
 
@@ -83,6 +85,34 @@ The card reads the newest points from the map camera's `live_path` attribute, so
 
 The same package adds what a clean found. A button beside the map opens the layers: the path, the found objects, the dirt map and the suction level. Found objects are pins; tap one for its photo, its class and how sure the robot was. A photo the add-on does not have yet is fetched from the robot at that moment, which can take half a minute and works during a clean as well. A red pin is a spot the robot could not reach, with the reason. The dirt map comes with the record at the end of a clean, and not every clean has one. The suction colours follow the path for cleans the add-on saw itself; for older ones the rooms are tinted by their setting.
 
+## Station profiles and placement
+
+**Station and water** detects the X50 Master from the Home Assistant device model (`dreame.vacuum.r9434j`) and also accepts the model name. If the device registry has no model, the vacuum name or entity ID may identify it. Use the profile override when detection is unavailable. The X50 Master defaults to a permanent water connection. You can choose tanks or plumbing independently of the model. Plumbing removes only the clean and dirty water displays on the station and in Care. Other maintenance items stay visible.
+
+The card looks for optional `x50-master-docked.png` and `x50-master-away.png` next to the JavaScript module for the X50 Master. Supply your own pictures. This branch does not distribute Dreame artwork. A missing docked picture falls back to the bundled station. A missing away picture keeps the docked image. Explicit image paths in the editor take priority.
+
+**Automatic** uses wall placement for the X50 Master and classic placement for other models. **Against the wall** centers the station in the available desktop column, projects the wall behind its footprint and seats the shadow on the bottom edge. Use front-facing transparent PNGs with matching framing. For same-origin pictures the card measures transparent padding in the docked image. For remote pictures the full frame is used. **Classic** keeps the original placement.
+
+## Local room photo
+
+In **Drive**, start live video and tap the landscape icon beside the camera. This freezes a single frame from the current stream. Zoom, drag the picture or use the arrow keys to frame it, and lift dark shadows if needed. **Cancel** discards the preview. **Apply** replaces the local room photo with the adjusted JPEG. The regular camera button still downloads or shares a photo.
+
+The default **Drive** setting starts with no room photo displayed. Choose **Only when away** in the preview for a picture of the empty dock, or **Always** for a permanent background. The dashboard editor can override this choice. Explicit **Off** keeps the rendered room even after a capture. Choose **Drive** to use the saved capture setting again.
+
+To use a JPEG, PNG or WebP from disk, open **Local room photo** in the editor and select **Only when away** or **Always**. Removing the local file restores the rendered scene.
+
+The file is kept in IndexedDB on the current browser and Home Assistant origin, keyed by user and vacuum. The dashboard stores only the display override. The Drive choice stays with the photo. Importing replaces the local photo for that user and vacuum immediately. Removing it also takes effect immediately, independently of saving the dashboard. Clearing site data removes it too. Other browsers without a local picture use the rendered scene. Browser storage is shared with other code on the same origin. Use a trusted dashboard and device.
+
+## Floor behind the station
+
+Set `floor_style: terracotta` at the same level as `theme`. Choose one of these finishes.
+
+- `wood` (original planks) and `terracotta` (fired clay)
+- `tile_sand`, `tile_gray`, `tile_graphite` (large square tiles)
+- `laminate_ash`, `laminate_oak`, `laminate_gray`, `laminate_walnut` (staggered boards)
+
+All finishes use the existing day and evening lighting. Missing or unknown values use `wood`. No additional files are needed.
+
 ## Config
 
 | key | default | |
@@ -90,6 +120,8 @@ The same package adds what a clean found. A button beside the map opens the laye
 | `entity_prefix` | `mova_v50` | entities are `<domain>.<prefix>_<suffix>` |
 | `entities` | | override single entities: `{battery_level: sensor.x}` (key = suffix, `""` for the vacuum) |
 | `camera_entity` | `camera.<prefix>_realtime` | live video on the Drive tab |
+| `station_image` | `station.png` | URL of a docked station picture, e.g. `/local/mova-glass/my-station-docked.png`. The card uses its image dimensions to keep the station's proportions and hides the MOVA-specific tank overlays. |
+| `station_image_away` | `station_image` | matching picture with the robot away, preferably the same dimensions |
 | `plan` | the robot's map | output of `export_plan.py`; without it the card fetches the maps (above) |
 | `floor_name` | the map's name | the name of the floor in `plan`, shown when there are more |
 | `floors` | none | options for the saved maps: a list of `map_id` or `plan`, with `name`, `hide` and the options below (above) |
@@ -98,7 +130,21 @@ The same package adds what a clean found. A button beside the map opens the laye
 | `hide_furniture` | | furniture ids to leave out of the drawing |
 | `fixtures` | | extra drawn items: `{kind: shower or double_vanity, room, x, y, w, h, angle}` in map mm |
 | `theme` | `auto` | `auto` follows Home Assistant's dark mode, or `day` / `evening` |
+| `floor_style` | `wood` | floor behind the station, independent of room materials on the map |
+| `station_profile` | `auto` | `auto`, `v50`, `x50_master` |
+| `water_supply` | `auto` | `auto`, `tanks`, `plumbed` |
+| `station_placement` | `auto` | `auto`, `classic` or `wall` |
+| `room_photo` | `drive` | `drive`, `off`, `away`, `always` (local photo only) |
 | `height` | | CSS height of the card, e.g. `800px` |
+
+For a robot with a different station, put two matching pictures in `/config/www/mova-glass/` and add these keys to the card:
+
+```yaml
+station_image: /local/mova-glass/my-station-docked.png
+station_image_away: /local/mova-glass/my-station-away.png
+```
+
+The second picture is optional; without it the docked picture stays visible when the robot is away. Custom pictures hide the tank windows and indicator ring because their positions fit only the MOVA V50 picture. The station action buttons and status remain available.
 
 ## Layout
 
@@ -107,4 +153,4 @@ The layout follows the card's size: tablet, phone in portrait or landscape, and 
 
 ## Pictures
 
-`station.png` is MOVA's product picture. It belongs to MOVA, not to this project, and the MIT licence does not cover it.
+`station.png` is MOVA's product picture. It belongs to MOVA, not to this project, and the MIT licence does not cover it. If you use custom station pictures, place them in Home Assistant's `/config/www/` and use their `/local/` URLs in the card config. Check the rights to pictures you provide.
