@@ -11,6 +11,9 @@ its file. An arrival that decrypts to a JPEG proves it (/data/pwd_proven; album.
 back plain halts the album export (/data/album_halted) and is still served. One that is neither is kept in
 /data/album_quarantine/ and ends the canary (/data/pwd_canary_failed; that one photo is lost: R3 never asks twice).
 Every other request is sent with an empty pwd, as before. Late arrivals get the same handling.
+
+Some robots also upload each photo by themselves, without a 4/6: sent() finds such an upload
+and open_sent() decrypts it. It stays on disk as it came, and nothing is asked of the robot.
 """
 import asyncio
 import json
@@ -35,7 +38,36 @@ UPLOAD_TIMEOUT = 10.0  # §7: action timeout 10 s
 ANSWER_WITHIN = 12.0  # §7: the integration's call times out after 15 s
 POLL = 0.25  # inferred: seconds between checks for the uploaded file
 JPEG = b"\xff\xd8\xff"
+SENT = re.compile(r"(?!\.)[A-Za-z0-9_.-]{1,118}\.jpg-[A-Za-z0-9_.-]{1,64}")  # <file name>-<object id>
 _TAKE = threading.Lock()  # every Photos of the process (gallery's and photo_export's) takes arrivals one at a time
+
+
+def sent(store, file, object_id, key):
+    """The upload of a photo the robot sent by itself, as a path, or None. file, object_id and key: the obstacle's own, from
+    the map. The name is camera/<file name>-<object id>, the content AES-128-ECB with key MD5(key) [T map.py
+    get_obstacle_image; observed, r2338a fw 4.3.9_1574]."""
+    if not all(isinstance(v, str) for v in (file, object_id, key)) or len(key) < 2 or cipher.openssl_path() is None:
+        return None
+    name = f"{file.rsplit('/', 1)[-1]}-{object_id}"
+    if not SENT.fullmatch(name):
+        return None
+    try:
+        path = store.resolve_upload(f"camera/{name}")
+        size = path.stat().st_size if path.is_file() else 0  # the upload server renames .part only when complete
+    except (OSError, ValueError):
+        return None
+    return path if size and size % 16 == 0 else None  # whole AES blocks
+
+
+def open_sent(path, key):
+    """The JPEG in an upload found by sent(), or None when the key does not open it. Raises cipher.OpensslUnavailable."""
+    try:
+        data = cipher.ecb_decrypt(path.read_bytes(), key)
+    except cipher.OpensslUnavailable:
+        raise
+    except (OSError, cipher.CipherError):
+        return None
+    return data if data.startswith(JPEG) else None
 
 
 class Photos:
