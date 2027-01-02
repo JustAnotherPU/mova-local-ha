@@ -83,6 +83,16 @@ The card reads the newest points from the map camera's `live_path` attribute, so
 
 The same package adds what a clean found. A button beside the map opens the layers: the path, the found objects, the dirt map and the suction level. Found objects are pins; tap one for its photo, its class and how sure the robot was. A photo the add-on does not have yet is fetched from the robot at that moment, which can take half a minute and works during a clean as well. A red pin is a spot the robot could not reach, with the reason. The dirt map comes with the record at the end of a clean, and not every clean has one. The suction colours follow the path for cleans the add-on saw itself; for older ones the rooms are tinted by their setting.
 
+## Floor behind the station
+
+Set `floor_style: terracotta` at the same level as `theme`. Choose one of these finishes.
+
+- `wood` (original planks) and `terracotta` (fired clay)
+- `tile_sand`, `tile_gray`, `tile_graphite` (large square tiles)
+- `laminate_ash`, `laminate_oak`, `laminate_gray`, `laminate_walnut` (staggered boards)
+
+All finishes use the existing day and evening lighting. Missing or unknown values use `wood`. No additional files are needed.
+
 ## Config
 
 | key | default | |
@@ -100,6 +110,7 @@ The same package adds what a clean found. A button beside the map opens the laye
 | `hide_furniture` | | furniture ids to leave out of the drawing |
 | `fixtures` | | extra drawn items: `{kind: shower or double_vanity, room, x, y, w, h, angle}` in map mm |
 | `theme` | `auto` | `auto` follows Home Assistant's dark mode, or `day` / `evening` |
+| `floor_style` | `wood` | floor behind the station, independent of room materials on the map |
 | `height` | | CSS height of the card, e.g. `800px` |
 
 For a robot with a different station, put two matching pictures in `/config/www/mova-glass/` and add these keys to the card:
