@@ -1,5 +1,5 @@
 // mova-glass-card: Home Assistant card for the MOVA V50 Ultra (mova-local add-on). One file, no dependency.
-const VERSION = "0.1.35";
+const VERSION = "0.1.35-editor3";
 
 const STYLE = `
 :host{display:block;height:100%}
@@ -93,6 +93,11 @@ svg.g{width:20px;height:20px;flex:none;fill:currentColor}
 .lens::after{display:none}
 
 .room{position:absolute;inset:0;z-index:0}
+.room-photo{display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.screen.with-photo:is(.away,:not(.photo-away)) .room-photo{display:block}
+.screen.with-photo:is(.away,:not(.photo-away)) :is(.machine,.ground){visibility:hidden}
+.screen.with-photo:is(.away,:not(.photo-away)) .room::after{content:"";position:absolute;inset:0;background:linear-gradient(#000b,transparent 36%,transparent 56%,#000a)}
+.screen.day.with-photo:is(.away,:not(.photo-away)) .room::after{background:linear-gradient(#fffe,transparent 36%,transparent 56%,#fffc)}
 .scene{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
 .first{position:absolute;inset:0 var(--sar,0px) 0 var(--sal,0px);z-index:1} /* the floor runs to the screen edge, the controls stay out of the iOS side insets (_full) */
 
@@ -110,9 +115,22 @@ svg.g{width:20px;height:20px;flex:none;fill:currentColor}
 .state p{margin-top:10px;font-size:17px;font-weight:500;color:var(--label2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cap{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px 0 13px;font-size:14px;font-weight:600;white-space:nowrap}
 
+/* Wall placement uses one contact shadow at the visible footprint. */
+.plumbed .machine .tank.clean,.plumbed .machine .tank.dirty{display:none}
+.plumbed .stiles{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
+.at-wall .machine .contact,.at-wall .machine .refl{display:none}
+.at-wall .ground::before{inset:auto -4% -8px;height:30px;border-radius:35%;filter:blur(7px);
+  background:linear-gradient(to top,transparent,rgba(0,0,0,.62) 35%,rgba(0,0,0,.32))}
+.at-wall .ground::after{inset:auto 0 -3px;height:9px;border-radius:18%;filter:blur(2px);background:rgba(0,0,0,.78)}
+.at-wall.day .ground{opacity:.68}
+.at-wall .machine .photo{filter:drop-shadow(0 -3px 8px rgba(0,0,0,.25)) brightness(.8) contrast(1.06)}
+.at-wall.day .machine .photo{filter:drop-shadow(0 -3px 7px rgba(0,0,0,.17))}
+
 /* the machine */
 .machine{position:absolute;left:0;top:0;width:336px;aspect-ratio:900/1085}
 .machine img{position:absolute;left:0;top:0;width:100%;height:100%}
+.custom-station .machine .tank,.custom-station .machine .halo,.custom-station .machine .occl,
+.custom-station .machine .warm,.custom-station .machine .shade{display:none}
 .machine .photo{filter:brightness(.80) contrast(1.06) saturate(.95)}
 .day .machine .photo{filter:brightness(.99) contrast(1.02)}
 .machine .shade{filter:brightness(0);opacity:.55;clip-path:inset(0 round 4%);
@@ -384,7 +402,27 @@ svg.g{width:20px;height:20px;flex:none;fill:currentColor}
 .live i{width:8px;height:8px;border-radius:50%;background:var(--red)}
 .camx{position:absolute;right:12px;top:10px;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:#fff;z-index:2}
 .cbtn{position:absolute;bottom:12px;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:#fff;z-index:2}
-.cbtn.s{left:calc(50% - 78px)}.cbtn.m{left:calc(50% - 22px);touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}.cbtn.p{left:calc(50% + 34px)}
+.cbtn.m{touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.cam .cbtn.s{left:calc(50% - 103px)}
+.cam .cbtn.m{left:calc(50% - 49px)}
+.cam .cbtn.p{left:calc(50% + 5px)}
+.cam .cbtn.bgshot{left:calc(50% + 59px)}
+.room-shot{position:fixed;inset:0;margin:auto;width:min(510px,94vw);max-height:92vh;max-height:92dvh;overflow:auto;
+  border:1px solid #ffffff2e;border-radius:22px;background:#1c1e22;color:white;box-shadow:0 12px 60px #0007;
+  padding:18px;font:14px/1.4 system-ui,sans-serif;color-scheme:dark;overscroll-behavior:contain}
+.room-shot::backdrop{background:#0009}
+.room-shot h2{font-size:19px;font-weight:650}
+.room-shot canvas{width:100%;display:block;touch-action:none;border-radius:12px;cursor:grab;margin-top:12px}
+.room-shot canvas:active{cursor:grabbing}
+.room-shot p{font-size:13px;color:#c5cad1;margin:7px 0}
+.room-shot label{display:flex;align-items:center;gap:12px;min-height:42px}
+.room-shot label span{width:115px}
+.room-shot input,.room-shot select{min-width:0;flex:1;accent-color:#5badff}
+.room-shot select{padding:7px;border-radius:8px;font:inherit}
+.room-shot footer{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:10px;margin-top:16px}
+.room-shot button{background:#34373d;border-radius:22px;padding:0 16px;min-height:44px;font-size:14px;font-weight:600}
+.room-shot button:last-child{background:#0668ce}
+.room-shot :focus-visible{outline:2px solid #85c7ff;outline-offset:2px}
 .cbtn[aria-pressed="true"]::before{background:rgba(255,255,255,.34)}
 .cbtn.m[aria-pressed="true"]::before{background:var(--red)}
 .cbtn:disabled{opacity:.45}
@@ -644,6 +682,7 @@ const ICON = {
   clock: '<path d="M10 1.8a8.2 8.2 0 1 1 0 16.4 8.2 8.2 0 0 1 0-16.4zm0 1.8a6.4 6.4 0 1 0 0 12.8 6.4 6.4 0 0 0 0-12.8zm0 1.6c.5 0 .9.4.9.9v3.5l2.4 1.4a.9.9 0 1 1-.9 1.6l-2.8-1.7a.9.9 0 0 1-.5-.8v-4c0-.5.4-.9.9-.9z"/>',
   mute: '<path d="M9.3 3.3c.6-.5 1.5-.1 1.5.7v12c0 .8-.9 1.2-1.5.7L5.6 13.6H3.4c-.8 0-1.4-.6-1.4-1.4V7.8c0-.8.6-1.4 1.4-1.4h2.2z"/><path d="M13.7 7.7l4.1 4.6M17.8 7.7l-4.1 4.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
   mic: '<path d="M10 2a2.8 2.8 0 0 1 2.8 2.8v4.6a2.8 2.8 0 0 1-5.6 0V4.8A2.8 2.8 0 0 1 10 2z"/><path d="M5 9.4a5 5 0 0 0 10 0M10 14.6v3.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+  bgshot: '<rect x="1.8" y="2.6" width="16.4" height="14.8" rx="3.2" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="6.4" cy="7.2" r="1.7"/><path d="M3 15l4.4-4.4 2.4 2.1 3.8-4.5L17 13v2.8H3z"/>',
   photo: '<path d="M7.4 3.5h5.2l1.2 1.8h1.9c1 0 1.8.8 1.8 1.8v7.1c0 1-.8 1.8-1.8 1.8H4.3c-1 0-1.8-.8-1.8-1.8V7.1c0-1 .8-1.8 1.8-1.8h1.9zM10 7.6a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" fill-rule="evenodd"/>',
   video: '<path d="M2.5 5.5c0-.8.7-1.5 1.5-1.5h8c.8 0 1.5.7 1.5 1.5v9c0 .8-.7 1.5-1.5 1.5H4c-.8 0-1.5-.7-1.5-1.5zm12 2.6 3-2c.5-.3 1 .1 1 .6v6.6c0 .5-.5.9-1 .6l-3-2z"/>',
   chev: '<path d="M7.3 4.3a1 1 0 0 1 1.4 0l5 5a1 1 0 0 1 0 1.4l-5 5a1 1 0 0 1-1.4-1.4l4.3-4.3-4.3-4.3a1 1 0 0 1 0-1.4z"/>',
@@ -1099,25 +1138,139 @@ function planksTex(gk = 1) {
   c.globalCompositeOperation = "soft-light"; c.globalAlpha = .35; c.fillStyle = c.createPattern(noiseCanvas(), "repeat"); c.fillRect(0, 0, W, H);
   return t;
 }
-let TEX = null;
-function drawScene(cv, W, H, m, DAY, PHONE) {
+// The station backdrop is independent of the saved maps and their room materials.
+// Texture coordinates are millimetres. Each surface repeats on whole tile/board edges.
+const FLOOR_STYLES = {
+  // kind, hue, saturation, lightness, grout
+  terracotta:     ["clay", 17, 52, 52, "#b69b81"],
+  tile_sand:      ["tile", 36, 24, 76, "#9d9180"],
+  tile_gray:      ["tile", 210, 4, 65, "#727271"],
+  tile_graphite:  ["tile", 213, 6, 35, "#858381"],
+  laminate_ash:   ["board", 37, 26, 78],
+  laminate_oak:   ["board", 33, 47, 62],
+  laminate_gray:  ["board", 28, 6, 56],
+  laminate_walnut: ["board", 23, 35, 38],
+};
+
+// Layer different scales of the same seeded noise. Long, narrow patches give
+// the boards fibres, square patches give the tiles a cloudy fired surface.
+function surfaceGrain(c, layers) {
+  c.save();
+  c.globalCompositeOperation = "soft-light";
+  for (const [sx, sy, alpha] of layers) {
+    const pat = c.createPattern(noiseCanvas(), "repeat");
+    pat.setTransform(new DOMMatrix([sx, 0, 0, sy, 0, 0]));
+    c.fillStyle = pat; c.globalAlpha = alpha;
+    c.fillRect(0, 0, c.canvas.width, c.canvas.height);
+  }
+  c.restore();
+}
+
+function tileTex([kind, hue, sat, light, grout]) {
+  const clay = kind === "clay", size = clay ? 320 : 480, gap = clay ? 9 : 4;
+  const t = document.createElement("canvas"); t.width = t.height = size * (clay ? 5 : 3);
+  const c = t.getContext("2d"), R = rng(781);
+  c.fillStyle = grout; c.fillRect(0, 0, t.width, t.height);
+  for (let y = 0; y < t.height; y += size) for (let x = 0; x < t.width; x += size) {
+    const h = hue + (R() - .5) * (clay ? 7 : 2), l = light + (R() - .5) * (clay ? 10 : 4);
+    const d = size - gap, r = clay ? 5 + R() * 5 : 2;
+    c.save(); c.translate(x + gap / 2, y + gap / 2);
+    rr(c, 0, 0, d, d, r);
+    c.strokeStyle = "rgba(45,28,16,.36)"; c.lineWidth = clay ? 5 : 2; c.stroke();
+    c.clip();
+    const tone = c.createLinearGradient(0, d, d, 0);
+    tone.addColorStop(0, `hsl(${h},${sat}%,${l + 2}%)`);
+    tone.addColorStop(1, `hsl(${h},${sat}%,${l - 2}%)`);
+    c.fillStyle = tone; c.fillRect(0, 0, d, d);
+    const bevel = c.createLinearGradient(0, d, d, 0);
+    bevel.addColorStop(0, "rgba(255,244,215,.46)"); bevel.addColorStop(1, "rgba(56,29,12,.42)");
+    c.strokeStyle = bevel; c.lineWidth = clay ? 7 : 3; c.stroke();
+    if (clay) {
+      // Soft variations in the firing and a few tiny pores in the glaze.
+      for (let i = 0; i < 32; i++) {
+        const a = R() * d, b = R() * d, radius = 12 + R() * 82;
+        const wash = c.createRadialGradient(a, b, 0, a, b, radius);
+        const tint = R() < .5 ? "255,198,120" : "90,31,16";
+        wash.addColorStop(0, `rgba(${tint},.14)`); wash.addColorStop(1, `rgba(${tint},0)`);
+        c.fillStyle = wash; c.fillRect(a - radius, b - radius, radius * 2, radius * 2);
+      }
+      c.fillStyle = "rgba(80,35,16,.26)";
+      for (let i = 0; i < 130; i++) c.fillRect(R() * d, R() * d, 1 + R() * 2, 1 + R() * 2);
+    }
+    c.restore();
+  }
+  surfaceGrain(c, clay ? [[23, 23, .42], [6, 6, .32], [1, 1, .52]] : [[45, 45, .22], [8, 8, .15], [1, 1, .3]]);
+  return t;
+}
+
+function laminateTex([, hue, sat, light]) {
+  const t = document.createElement("canvas"), w = 190, len = 1280;
+  t.width = w * 8; t.height = len * 2;
+  const c = t.getContext("2d"), R = rng(7312);
+  for (let col = 0; col < 8; col++) for (let row = 0; row < 2; row++) {
+    const x = col * w, y = row * len - (col * 5 % 8) * len / 8;
+    const h = hue + R() * 4 - 2, l = light + R() * 9 - 4.5;
+    const centre = 34 + R() * (w - 68), knot = 250 + R() * (len - 500), phase = R() * 6;
+    const lines = [];
+    for (let u = -10; u < w + 10; u += 2 + R() * 3) {
+      const path = new Path2D(), delta = u - centre;
+      const bend = Math.sign(delta) * 19 * Math.exp(-Math.abs(delta) / 35);
+      for (let v = 0; v <= len; v += 16) {
+        const drift = 5 * Math.sin(v * .005 + phase) + 2 * Math.sin(v * .012 + u * .043);
+        const grain = bend * Math.exp(-(((v - knot) / (75 + Math.abs(delta) * 4)) ** 2));
+        path.lineTo(u + drift + grain + R() * .8, v);
+      }
+      lines.push([path, .5 + R() * 2.5, R() < .65 ? "rgba(42,23,11,.13)" : "rgba(255,244,212,.13)"]);
+    }
+    for (const top of y < 0 ? [y, y + t.height] : [y]) {
+      c.save(); c.translate(x, top); c.beginPath(); c.rect(0, 0, w, len); c.clip();
+      const tone = c.createLinearGradient(0, 0, w, 0);
+      for (const [pos, dl] of [[0, -3], [.36, 2], [.8, -1], [1, 1]]) tone.addColorStop(pos, `hsl(${h},${sat}%,${l + dl}%)`);
+      c.fillStyle = tone; c.fillRect(0, 0, w, len);
+      for (const [path, width, colour] of lines) { c.lineWidth = width; c.strokeStyle = colour; c.stroke(path); }
+      c.fillStyle = "rgba(40,26,15,.53)"; c.fillRect(0, 0, 2, len); c.fillRect(0, 0, w, 2);
+      c.fillStyle = "rgba(255,247,233,.28)"; c.fillRect(2, 0, 2, len); c.fillRect(0, 2, w, 2);
+      c.restore();
+    }
+  }
+  surfaceGrain(c, [[14, 240, .27], [2, 46, .42], [1, 1, .24]]);
+  return t;
+}
+
+// Keep one shared texture, even when trying every finish in the dashboard editor.
+let floorTex;
+function floorSpec(style) {
+  return typeof style === "string" && Object.prototype.hasOwnProperty.call(FLOOR_STYLES, style) ? FLOOR_STYLES[style] : null;
+}
+function floorTexture(spec) {
+  if (!floorTex || floorTex.spec !== spec) {
+    const canvas = !spec ? planksTex() : spec[0] === "board" ? laminateTex(spec) : tileTex(spec);
+    floorTex = { spec, canvas };
+  }
+  return floorTex.canvas;
+}
+
+function drawScene(cv, W, H, m, DAY, PHONE, floorStyle) {
   const dpr = window.devicePixelRatio || 1;
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
   const c = cv.getContext("2d");
-  if (!TEX) { TEX = planksTex(); }
-  const cx = m.left + m.width / 2, yF = m.top + m.height * .985;
-  const hcam = 600, sF = m.width / 460;
-  const yh = yF - sF * hcam, Fz = PHONE ? 820 : 1000, yWB = yh + hcam * Fz / 2500;
+  const cx = m.left + m.width / 2, yF = m.feet ?? m.top + m.height * .985;
+  // In wall mode, project the rear edge from the same pinhole camera as
+  // the floor. Scale the focal length with the artwork on every screen size.
+  const hcam = m.wall ? 360 : 600, sF = m.width / (m.wall?.width || 460);
+  const yh = yF - sF * hcam, Fz = m.wall ? 2050 * sF : PHONE ? 820 : 1000;
+  const yWB = m.wall ? yh + hcam * Fz / (2050 + m.wall.depth) : yh + hcam * Fz / 2500;
+  const spec = floorSpec(floorStyle);
   const capY = PHONE ? yF + 260 : 1e9;
-  const pat = c.createPattern(TEX, "repeat");
+  const pat = c.createPattern(floorTexture(spec), "repeat");
   for (let py = Math.max(0, Math.floor(yWB * dpr)); py < cv.height; py++) {
     const y = (py + .5) / dpr; let s, v;
-    if (y < capY) { s = (y - yh) / hcam; v = hcam * Fz / (y - yh); } else { s = (capY - yh) / hcam; v = hcam * Fz / (capY - yh) - (y - capY) / s; }
+    if (m.wall || spec || y < capY) { s = (y - yh) / hcam; v = hcam * Fz / (y - yh); } else { s = (capY - yh) / hcam; v = hcam * Fz / (capY - yh) - (y - capY) / s; }
     pat.setTransform(new DOMMatrix([dpr * s, 0, 0, 1, dpr * (cx + 137 * s), py - v * 1.0])); // one texture for the whole floor: a blurred far texture showed as a band; the soft depth of field below is enough
     c.fillStyle = pat; c.fillRect(0, py, cv.width, 1);
   }
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
-  { // depth of field: far floor softly out of focus
+  if (!m.wall) { // depth of field: far floor softly out of focus
     const b = blurred(cv, 3.5 * dpr), bc = b.getContext("2d"); bc.globalCompositeOperation = "destination-in";
     const g = bc.createLinearGradient(0, yWB * dpr, 0, (yF - 30) * dpr); g.addColorStop(0, "#000"); g.addColorStop(.55, "rgba(0,0,0,.6)"); g.addColorStop(1, "rgba(0,0,0,0)"); bc.fillStyle = g; bc.fillRect(0, 0, b.width, b.height);
     c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(b, 0, 0); c.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1164,6 +1317,12 @@ function drawScene(cv, W, H, m, DAY, PHONE) {
       if (PHONE) { const lg = c.createLinearGradient(0, capY, 0, H); lg.addColorStop(0, "rgba(0,0,0,0)"); lg.addColorStop(.15, "rgba(0,0,0,.1)"); lg.addColorStop(1, "rgba(0,0,0,.3)"); c.globalCompositeOperation = "source-over"; c.fillStyle = lg; c.fillRect(0, capY, W, H - capY); }
     }
   });
+  // On phones the slider text sits directly over the floor, without a glass panel.
+  if (PHONE && DAY && spec && spec[3] < 60) {
+    const light = c.createLinearGradient(0, Math.max(yWB, H - 350), 0, H);
+    light.addColorStop(0, "rgba(255,249,240,0)"); light.addColorStop(.64, "rgba(255,249,240,.42)");
+    c.fillStyle = light; c.fillRect(0, yWB, W, H - yWB);
+  }
   c.save(); c.globalCompositeOperation = "multiply";
   const vg = c.createRadialGradient(W / 2, H * .5, Math.min(W, H) * .45, W / 2, H * .5, Math.hypot(W, H) * .62); vg.addColorStop(0, "#fff"); vg.addColorStop(1, DAY ? "#e6ddd2" : "#7a6a5e"); c.fillStyle = vg; c.fillRect(0, 0, W, H); c.restore();
 }
@@ -1212,6 +1371,77 @@ function stationImages() {
   return STATION.loading;
 }
 
+// Device discovery publishes the model via MQTT. Never interpret a missing or
+// unavailable water sensor as evidence of a permanent plumbing connection.
+function x50Master(hass, id) {
+  const device = hass?.devices?.[hass?.entities?.[id]?.device_id];
+  const attrs = hass?.states?.[id]?.attributes;
+  const model = device?.model_id || device?.model || attrs?.model_id || attrs?.model || "";
+  const matches = (name) => /(?:^|\.)r9434j$|\bx50[ _-]+master\b/i.test(name);
+  return matches(model) || matches(device?.model || "") ||
+    (!model && (matches(attrs?.friendly_name || "") || /^(dreame_)?x50_master$/i.test(id?.slice(7))));
+}
+
+// Measure transparent padding once, on a small copy. Do not read pixels from
+// remote images. A rectangular image or an unreadable canvas uses the full frame.
+function artworkBounds(im) {
+  if (new URL(im.src).origin !== location.origin) return null;
+  try {
+    const cv = document.createElement("canvas"), n = 256;
+    cv.width = cv.height = n;
+    const c = cv.getContext("2d"); c.drawImage(im, 0, 0, n, n);
+    const pixels = c.getImageData(0, 0, n, n).data;
+    let left = n, right = 0, bottom = 0;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      if (pixels[4 * (y * n + x) + 3] < 128) continue;
+      left = Math.min(left, x); right = Math.max(right, x + 1); bottom = y + 1;
+    }
+    if (right - left < n / 4 || bottom < n / 4) return null;
+    return { centre: (left + right) / (2 * n), width: (right - left) / n, bottom: bottom / n };
+  } catch { return null; }
+}
+
+const X50_ART = {
+  docked: new URL("./x50-master-docked.png", import.meta.url).href,
+  away: new URL("./x50-master-away.png", import.meta.url).href,
+};
+
+function stationArtwork(card) {
+  const cfg = card._cfg;
+  const preset = card._compactDock;
+  const docked = cfg.station_image || (preset && X50_ART.docked);
+  const away = cfg.station_image ? cfg.station_image_away : preset && X50_ART.away;
+  const key = docked ? JSON.stringify([docked, away]) : "";
+  if (key === card._stationKey) return;
+  card._stationKey = key;
+  card._stationRatio = 1085 / 900;
+  card._stationPics = STATION;
+  card._bounds = null;
+  const fallback = () => stationImages().then(() => {
+    if (card._root && card._stationKey === key) card._update();
+  });
+  if (!docked) { fallback(); return; }
+  const im = new Image();
+  im.onerror = () => { if (card._stationKey === key) fallback(); };
+  im.onload = () => {
+    if (card._stationKey !== key) return;
+    card._stationRatio = im.naturalHeight / im.naturalWidth;
+    card._bounds = artworkBounds(im);
+    card._stationPics = { docked, away: docked };
+    if (card._root) card._full();
+    if (away && away !== docked) {
+      const other = new Image();
+      other.onload = () => {
+        if (card._stationKey !== key) return;
+        card._stationPics.away = away;
+        if (card._root) card._update();
+      };
+      other.src = away;
+    }
+  };
+  im.src = docked;
+}
+
 const HTML = `
 <div class="screen" part="screen">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs class="defs">
@@ -1219,7 +1449,7 @@ const HTML = `
   <filter id="lensR" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feImage class="lm" data-band=".42" result="map" preserveAspectRatio="none" x="0" y="0" width="100%" height="100%"/><feDisplacementMap in="SourceGraphic" in2="map" scale="44" xChannelSelector="R" yChannelSelector="G"/></filter>
   <filter id="lensL" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feImage class="lm" data-band=".5" result="map" preserveAspectRatio="none" x="0" y="0" width="100%" height="100%"/><feDisplacementMap in="SourceGraphic" in2="map" scale="46" xChannelSelector="R" yChannelSelector="G"/></filter>
 </defs></svg>
-<div class="room"><canvas class="scene" aria-hidden="true"></canvas></div>
+<div class="room"><canvas class="scene" aria-hidden="true"></canvas><img class="room-photo" alt=""></div>
 <div class="first">
   <header class="state t" aria-live="polite">
     <div class="eyebrow"></div>
@@ -1343,8 +1573,385 @@ const HTML = `
 </div>
 </div>`;
 
+// Home Assistant's ha-form owns the selectors and the dashboard owns the preview.
+// Translate the vacuum picker to the existing entity_prefix / entities[""] keys.
+function movaVacuum(hass, id) {
+  if (!id.startsWith("vacuum.")) return false;
+  const p = id.slice(7), states = hass?.states || {};
+  return !!(states[`sensor.${p}_state`] && (states[`sensor.${p}_self_wash_base_status`] ||
+    (states[`camera.${p}_map`] && states[`select.${p}_cleaning_mode`] && states[`sensor.${p}_shortcuts`])));
+}
+
+function glassDefaults(hass, unused = []) {
+  const robots = Object.keys(hass?.states || {}).filter((id) => movaVacuum(hass, id));
+  const id = (unused || []).find((id) => robots.includes(id)) || robots.find((id) => !["unknown", "unavailable"].includes(hass.states[id].state)) || robots[0];
+  const prefix = id ? id.slice(7) : "mova_v50";
+  const config = { entity_prefix: prefix, theme: "auto", floor_style: "wood" };
+  if (id && !hass.states[`camera.${prefix}_realtime`] && hass.states[`camera.${prefix}`]) config.camera_entity = `camera.${prefix}`;
+  return config;
+}
+
+function glassForm(language, picker) {
+  const de = /^de\b/i.test(language), t = (en, german) => de ? german : en;
+  const labels = {
+    room_photo: t("Room photo", "Raumfoto"),
+    room_photo_storage: t("Photo storage", "Fotospeicher"),
+    station_profile: t("Station model", "Stationsmodell"), water_supply: t("Water supply", "Wasserversorgung"),
+    station_placement: t("Station placement", "Position der Station"),
+    robot: t("Robot", "Roboter"), camera_entity: t("Live camera", "Live-Kamera"),
+    theme: t("Lighting", "Beleuchtung"), floor_style: t("Floor behind the station", "Boden vor der Station"),
+    station_image: t("Robot docked", "Roboter angedockt"), station_image_away: t("Robot away", "Roboter unterwegs"),
+    entity_prefix: t("Entity prefix", "Entitätspräfix"), height: t("Card height", "Kartenhöhe"),
+    floor_name: t("Floor name", "Etagenname"),
+  };
+  const hints = {
+    room_photo: t("Drive follows the saved photo setting. Import a file below or capture one in Drive.", "Drive übernimmt die Anzeige des Fotos. Datei unten auswählen oder in Drive aufnehmen."),
+    room_photo_storage: t("HA syncs devices signed into the same account.", "HA synchronisiert Geräte mit demselben Konto."),
+    station_profile: t("Custom image paths below take priority.", "Eigene Bildpfade unten haben Vorrang."),
+    water_supply: t("Auto hides the two water tanks for the X50 Master.", "Automatik blendet beim X50 Master beide Wassertanks aus."),
+    camera_entity: t("Leave empty to use the robot’s _realtime camera.", "Leer lassen für die _realtime-Kamera des Roboters."),
+    station_image: t("Image URL or path, e.g. /local/mova-glass/docked.png", "Bild-URL oder Pfad, z. B. /local/mova-glass/docked.png"),
+    station_image_away: t("Optional. Defaults to the docked image.", "Optional. Sonst bleibt das erste Bild sichtbar."),
+    entity_prefix: t("Change only if the other entities use a different prefix.", "Nur ändern, wenn die übrigen Entitäten ein anderes Präfix haben."),
+    height: t("Automatic when empty, e.g. 800px for a fixed height.", "Leer lassen für automatische Höhe, z. B. 800px für eine feste Höhe."),
+  };
+  const field = (name, selector = { text: {} }) => ({ name, selector });
+  const choice = (name, values) => field(name, { select: { mode: "dropdown",
+    options: values.map(([value, en, german]) => ({ value, label: t(en, german) })) } });
+  const group = (title, schema) => ({ name: "", type: "expandable", flatten: true, title, schema });
+  const prefix = field("entity_prefix");
+  return {
+    schema: [
+      picker ? { ...field("robot", { entity: { filter: { domain: "vacuum" } } }), required: true } : prefix,
+      field("camera_entity", { entity: { filter: { domain: "camera" } } }),
+      choice("floor_style", [
+        ["wood", "Original wood", "Holz (Original)"], ["terracotta", "Terracotta", "Terrakotta"],
+        ["tile_sand", "Tile · Sand", "Fliesen · Sand"], ["tile_gray", "Tile · Gray", "Fliesen · Grau"],
+        ["tile_graphite", "Tile · Graphite", "Fliesen · Graphit"], ["laminate_ash", "Laminate · Ash", "Laminat · Esche"],
+        ["laminate_oak", "Laminate · Oak", "Laminat · Eiche"], ["laminate_gray", "Laminate · Gray", "Laminat · Grau"],
+        ["laminate_walnut", "Laminate · Walnut", "Laminat · Nussbaum"],
+      ]),
+      choice("theme", [["auto", "Follow Home Assistant", "Wie Home Assistant"], ["day", "Day", "Tag"], ["evening", "Evening", "Abend"]]),
+      choice("station_placement", [["auto", "Automatic", "Automatisch"], ["classic", "Classic", "Klassisch"], ["wall", "Against the wall", "An der Wand"]]),
+      choice("room_photo", [["drive", "Drive", "Drive"], ["off", "Off", "Aus"], ["away", "Only when away", "Nur unterwegs"], ["always", "Always", "Immer"]]),
+      choice("room_photo_storage", [["ha", "Home Assistant", "Home Assistant"], ["local", "This browser only", "Nur dieser Browser"]]),
+      group(t("Station and water", "Station und Wasser"), [
+        choice("station_profile", [["auto", "Automatic", "Automatisch"], ["v50", "MOVA V50", "MOVA V50"], ["x50_master", "Dreame X50 Master", "Dreame X50 Master"]]),
+        choice("water_supply", [["auto", "Automatic", "Automatisch"], ["plumbed", "Plumbed in", "Festwasseranschluss"], ["tanks", "Water tanks", "Wassertanks"]]),
+      ]),
+      group(t("Station images", "Stationsbilder"), [field("station_image"), field("station_image_away")]),
+      group(t("Advanced", "Erweitert"), [...(picker ? [prefix] : []), field("height"), field("floor_name")]),
+    ],
+    computeLabel: ({ name }) => labels[name],
+    computeHelper: ({ name }) => hints[name],
+  };
+}
+
+// Legacy IndexedDB records and explicit browser-only storage.
+function roomKey(hass, vacuum) {
+  return hass?.user?.id && vacuum ? JSON.stringify([hass.user.id, vacuum]) : null;
+}
+function roomFile(key, value) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open("mova-glass-scenes", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("photos");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      try {
+        const tx = db.transaction("photos", value === undefined ? "readonly" : "readwrite");
+        const store = tx.objectStore("photos");
+        const req = value === undefined ? store.get(key) : value ? store.put(value, key) : store.delete(key);
+        tx.oncomplete = () => resolve(req.result);
+        tx.onabort = () => reject(tx.error);
+      } catch (e) { reject(e); }
+      finally { db.close(); }
+    };
+  });
+}
+const roomChanges = new EventTarget();
+
+// One bounded JPEG per robot in the signed-in user's HA frontend store.
+// No image in the dashboard config or public /local directory.
+function roomStore(hass, config) {
+  return config?.room_photo_storage === "local" || (!config?.room_photo_storage && !hass?.callWS) ? "local" : "ha";
+}
+function roomSlot(vacuum) { return "mova_glass.photo." + vacuum; }
+function roomMode(config) { return config?.room_photo === false ? "off" : config?.room_photo || "drive"; }
+function roomShow(record) { return record?.show === "away" ? "away" : "always"; }
+function roomSource(record) {
+  if (record instanceof Blob) return URL.createObjectURL(record);
+  if (record?.file instanceof Blob) return URL.createObjectURL(record.file);
+  return typeof record?.jpeg === "string" && record.jpeg.startsWith("data:image/jpeg;base64,") ? record.jpeg : "";
+}
+async function roomJPEG(file) {
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw Error();
+  const bitmap = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement("canvas");
+    let scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    for (const quality of [.91, .84, .78, .72, .68, .64]) {
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const jpeg = canvas.toDataURL("image/jpeg", quality);
+      if (jpeg.startsWith("data:image/jpeg;base64,") && jpeg.length <= 204800) return jpeg;
+      scale *= .84;
+    }
+    throw Error();
+  } finally { bitmap.close(); }
+}
+
+async function saveRoom(hass, vacuum, storage, file, show, current) {
+  const key = roomKey(hass, vacuum);
+  if (!key || !current()) throw Error();
+  if (storage === "ha") {
+    const value = file ? { jpeg: await roomJPEG(file), show } : { removed: true };
+    if (!current()) throw Error();
+    await hass.callWS({ type: "frontend/set_user_data", key: roomSlot(vacuum), value });
+  } else {
+    if (file) {
+      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw Error();
+      (await createImageBitmap(file)).close();
+    }
+    if (!current()) throw Error();
+    await roomFile(key, file ? { file, show } : null);
+  }
+  roomChanges.dispatchEvent(new CustomEvent("change", { detail: { key, storage } }));
+}
+function watchRoom(hass, vacuum, notify) {
+  const key = roomSlot(vacuum);
+  let stop, closed = false;
+  const receive = ({ value }) => { if (!closed) notify(value); };
+  const fetch = () => hass.callWS({ type: "frontend/get_user_data", key }).then(receive);
+  (async () => {
+    try {
+      if (hass.connection?.subscribeMessage) {
+        try {
+          stop = await hass.connection.subscribeMessage(receive, { type: "frontend/subscribe_user_data", key });
+          if (closed) stop();
+          return;
+        } catch { /* Older HA versions can still read on load. */ }
+      }
+      if (!closed) await fetch();
+    } catch { if (!closed) notify(undefined); }
+  })();
+  return () => { closed = true; stop?.(); };
+}
+
+function refreshRoom(card, force = false) {
+  const mode = roomMode(card._cfg), hass = card._hass, vacuum = card._e?.vac;
+  const storage = roomStore(hass, card._cfg);
+  const key = card.isConnected && ["drive", "always", "away"].includes(mode) ? roomKey(hass, vacuum) : null;
+  const screen = card.$(".screen"), img = card.$(".room-photo");
+  const style = () => screen.classList.toggle("photo-away", (card._photoMode === "drive" ? card._driveMode : card._photoMode) === "away");
+  const legacy = !card._cfg?.room_photo_storage;
+  if (!force && key === card._roomKey && storage === card._roomStore && legacy === card._roomLegacy &&
+      card._roomConnection === hass?.connection) {
+    if (card._photoMode !== mode) { card._photoMode = mode; style(); }
+    return;
+  }
+  card._photoMode = mode;
+  card._unwatchRoom?.();
+  card._unwatchRoom = null;
+  card._roomStore = storage;
+  card._roomLegacy = legacy;
+  card._roomKey = key;
+  card._roomConnection = hass?.connection;
+  const set = (record) => {
+    screen.classList.remove("with-photo");
+    img.onload = null;
+    if (card._roomUrl?.startsWith("blob:")) URL.revokeObjectURL(card._roomUrl);
+    img.removeAttribute("src");
+    card._roomUrl = roomSource(record);
+    card._driveMode = record ? roomShow(record) : null;
+    style();
+    if (!card._roomUrl) return;
+    img.onload = () => screen.classList.add("with-photo");
+    img.src = card._roomUrl;
+  };
+  set(null);
+  if (!key) { card._roomRequest = null; return; }
+  const receive = (record) => {
+    const request = card._roomRequest = {};
+    if (record == null && (storage === "local" || legacy)) {
+      roomFile(key).then((local) => { if (card._roomRequest === request) set(local); }).catch(() => {});
+    } else set(record);
+  };
+  if (storage === "local") receive(null);
+  else card._unwatchRoom = watchRoom(hass, vacuum, receive);
+}
+
+function roomControls(editor) {
+  const box = document.createElement("details");
+  box.innerHTML = `<style>
+    details{margin-top:16px;color:var(--primary-text-color);font-size:14px}
+    summary{cursor:pointer;font-weight:500;padding:12px 0}
+    p{color:var(--secondary-text-color);line-height:1.45;margin:4px 0 12px}
+    img{max-width:100%;max-height:160px;border-radius:12px;margin:0 0 12px;display:block}
+    [hidden]{display:none}
+    button{color:var(--primary-color);background:none;border:1px solid var(--divider-color,#aaa);border-radius:18px;padding:8px 14px;cursor:pointer;font:inherit;margin:0 6px 6px 0}
+    output{display:block;margin-top:8px}
+    </style><summary></summary><p></p><img hidden alt=""><input hidden type="file" accept="image/png,image/jpeg,image/webp">
+    <button type="button"></button><button type="button" hidden></button><button type="button" hidden></button><output aria-live="polite"></output>`;
+  const input = box.querySelector("input"), preview = box.querySelector("img"), out = box.querySelector("output");
+  const [pick, copy, clear] = box.querySelectorAll("button");
+  let de, active, local, saved, src, reading, removed, busy = false;
+  const t = (en, german) => de ? german : en;
+  const context = () => {
+    const hass = editor._form.hass, vacuum = editor._data?.robot, key = roomKey(hass, vacuum);
+    return key ? { hass, vacuum, key, storage: roomStore(hass, editor._config) } : null;
+  };
+  const display = (record) => {
+    if (src?.startsWith("blob:")) URL.revokeObjectURL(src);
+    src = roomSource(record);
+    preview.hidden = !src;
+    if (src) preview.src = src;
+    else preview.removeAttribute("src");
+  };
+  const render = () => {
+    const ha = active?.storage === "ha";
+    pick.textContent = t("Choose photo", "Foto auswählen");
+    copy.textContent = saved ? t("Replace HA photo with browser photo", "HA-Foto durch Browserfoto ersetzen") : t("Copy browser photo to Home Assistant", "Browserfoto in Home Assistant übernehmen");
+    clear.textContent = ha ? t("Remove from HA", "Aus HA entfernen") : t("Remove locally", "Lokal entfernen");
+    copy.hidden = !local || !active?.hass.callWS;
+    clear.hidden = !(ha ? saved : local);
+    box.querySelector("p").textContent = ha
+      ? t("Updates the photo immediately on all devices using your HA account. Save the dashboard for display settings.", "Ändert das Foto sofort auf allen Geräten mit deinem HA-Konto. Die Anzeigeeinstellungen übernimmst du mit Speichern.")
+      : t("New files stay in this browser. You can copy a browser photo to your HA account.", "Neue Dateien bleiben in diesem Browser. Du kannst dein Browserfoto in dein HA-Konto kopieren.");
+    for (const b of [pick, copy, clear]) b.disabled = busy || !active;
+    display(ha ? saved || (editor._config?.room_photo_storage || removed ? null : local) : local);
+  };
+  const reload = async (force = false) => {
+    const ctx = context();
+    if (!force && ctx?.key === active?.key && ctx?.storage === active?.storage) return;
+    reading = {};
+    const token = reading;
+    active = ctx; local = saved = null; removed = false; out.textContent = "";
+    render();
+    if (!ctx || !box.open) return;
+    const [browser, remote] = await Promise.allSettled([
+      roomFile(ctx.key), ctx.storage === "ha" ? ctx.hass.callWS({ type: "frontend/get_user_data", key: roomSlot(ctx.vacuum) }) : null,
+    ]);
+    if (reading !== token) return;
+    local = browser.value;
+    const record = remote.value?.value;
+    saved = record?.jpeg ? record : null;
+    removed = record?.removed;
+    render();
+    if (remote.status === "rejected") out.textContent = t("Could not load the HA photo.", "HA-Foto konnte nicht geladen werden.");
+    else if (!saved && local && ctx.storage === "ha") out.textContent = t("Browser photo available. Copy it to sync devices.", "Browserfoto vorhanden. Zum Synchronisieren in Home Assistant übernehmen.");
+  };
+  const change = async (file, migrate = false) => {
+    const ctx = context();
+    if (!ctx || busy || file === undefined) return;
+    const storage = migrate ? "ha" : ctx.storage;
+    const current = () => editor.isConnected && ctx.key === context()?.key && ctx.storage === context()?.storage;
+    const mode = roomMode(editor._config);
+    const show = mode === "away" || (migrate && mode === "drive" && local?.show === "away") ? "away" : "always";
+    busy = true; reading = null; render();
+    out.textContent = t("Saving…", "Wird gespeichert…");
+    try {
+      await saveRoom(ctx.hass, ctx.vacuum, storage, file, show, current);
+      if (!current()) return;
+      const config = editor._config;
+      const changed = file && (config.room_photo_storage !== storage || config.room_photo !== show);
+      if (changed) editor._emit({ ...config, room_photo_storage: storage, room_photo: show });
+      await reload(true);
+      if (context()?.key !== ctx.key) return;
+      out.textContent = !file ? t("Photo removed.", "Foto entfernt.") :
+        (storage === "ha" ? t("Photo saved in Home Assistant.", "Foto in Home Assistant gespeichert.") : t("Photo saved locally.", "Foto lokal gespeichert.")) +
+        (changed ? t(" Save the dashboard settings.", " Bitte die Karteneinstellungen speichern.") : t(" No dashboard changes needed.", " Keine weitere Änderung am Dashboard nötig."));
+    } catch {
+      if (current()) out.textContent = storage === "ha" ? t("Could not save to HA. Check the image and connection.", "Speichern in HA fehlgeschlagen. Bild und Verbindung prüfen.") : t("Image or browser storage unavailable.", "Bild oder Browserspeicher nicht verfügbar.");
+    } finally { input.value = ""; busy = false; render(); }
+  };
+  pick.onclick = () => input.click();
+  input.onchange = () => change(input.files[0]);
+  copy.onclick = () => change(local?.file || local, true);
+  clear.onclick = () => change(null);
+  box.ontoggle = () => reload(true);
+  box.refresh = () => reload();
+  box.cleanup = () => { reading = null; active = local = saved = null; display(null); };
+  box.translateLabels = (german) => {
+    de = german;
+    box.querySelector("summary").textContent = t("Room photo · Import and preview", "Raumfoto · Import und Vorschau");
+    render();
+  };
+  return box;
+}
+
+class MovaGlassEditor extends HTMLElement {
+  constructor() {
+    super();
+    this._form = document.createElement("ha-form");
+    this._photos = roomControls(this);
+    this.attachShadow({ mode: "open" }).append(this._form, this._photos);
+    this._form.addEventListener("value-changed", (ev) => {
+      ev.stopPropagation();
+      const values = ev.detail.value, prev = this._data, next = { ...this._config };
+      // Only write changed fields. A styling change must never rebuild a manual
+      // plan, discard overrides, or pin an automatically resolved camera.
+      for (const key of ["theme", "floor_style", "room_photo", "room_photo_storage", "station_profile", "water_supply", "station_placement", "camera_entity", "station_image", "station_image_away", "height", "floor_name", "entity_prefix"]) {
+        if (values[key] === prev[key]) continue;
+        if (values[key]) next[key] = values[key];
+        else delete next[key];
+      }
+      const robot = values.robot;
+      if (robot !== prev.robot) {
+        if (!/^vacuum\.[a-z0-9_]+$/.test(robot)) { this._form.data = { ...prev }; return; }
+        next.entity_prefix = robot.slice(7);
+        if (next.entities?.[""]) {
+          next.entities = { ...next.entities };
+          delete next.entities[""];
+          if (!Object.keys(next.entities).length) delete next.entities;
+        }
+        if (!next.camera_entity || next.camera_entity === `camera.${prev.entity_prefix}_realtime` || next.camera_entity === `camera.${prev.entity_prefix}`) {
+          delete next.camera_entity;
+          const states = this._form.hass?.states || {}, p = next.entity_prefix;
+          if (!states[`camera.${p}_realtime`] && states[`camera.${p}`]) next.camera_entity = `camera.${p}`;
+        }
+      } else if (values.entity_prefix !== prev.entity_prefix && robot) {
+        // A renamed vacuum may no longer share its sensor prefix.
+        next.entities = { ...next.entities, "": robot };
+      }
+      this._emit(next);
+    });
+  }
+  _emit(next) {
+    this.setConfig(next);
+    this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: next }, bubbles: true, composed: true }));
+  }
+  connectedCallback() { this._photos.refresh(); }
+  disconnectedCallback() { this._photos.cleanup(); }
+  set hass(hass) {
+    this._form.hass = hass;
+    this._photos.refresh();
+    const language = hass?.language || document.documentElement.lang || "en";
+    if (language === this._language) return;
+    this._language = language;
+    Object.assign(this._form, glassForm(language, true));
+    this._photos.translateLabels(/^de\b/i.test(language));
+  }
+  setConfig(config) {
+    this._config = config;
+    const p = config.entity_prefix || "mova_v50";
+    this._data = { ...config, robot: config.entities?.[""] || `vacuum.${p}`, entity_prefix: p,
+      room_photo: roomMode(config), room_photo_storage: config.room_photo_storage || "ha", station_profile: config.station_profile || "auto", water_supply: config.water_supply || "auto",
+      station_placement: config.station_placement || "auto", theme: config.theme || "auto", floor_style: config.floor_style || "wood" };
+    this._form.data = this._data;
+    this._photos.refresh();
+  }
+}
+
 class MovaGlassCard extends HTMLElement {
-  static getStubConfig() { return { entity_prefix: "mova_v50", camera_entity: "camera.mova_v50_realtime", theme: "auto" }; }
+  static getStubConfig(hass, entities) { return glassDefaults(hass, entities); }
+  static getConfigElement() {
+    if (customElements.get("ha-form")) return document.createElement("mova-glass-card-editor");
+    // On frontends that lazy-load ha-form, let HA load and render the schema.
+    return undefined;
+  }
+  static getConfigForm() { return glassForm(document.documentElement.lang, false); }
   getCardSize() { return 12; }
   getGridOptions() { return { columns: "full", rows: 12 }; }
 
@@ -1352,6 +1959,7 @@ class MovaGlassCard extends HTMLElement {
     if (!config || typeof config !== "object") throw new Error("mova-glass-card: config missing");
     const p = config.entity_prefix || "mova_v50";
     const id = (d, s) => (config.entities && config.entities[s]) || `${d}.${p}${s ? "_" + s : ""}`;
+    if (this._root && this._e && (this._e.vac !== id("vacuum", "") || this._e.camera !== (config.camera_entity || `camera.${p}_realtime`))) this._stopVideo();
     this._cfg = config;
     this._e = {
       vac: id("vacuum", ""), state: id("sensor", "state"), battery: id("sensor", "battery_level"), error: id("sensor", "error"), problem: id("binary_sensor", "problem"),
@@ -1371,12 +1979,23 @@ class MovaGlassCard extends HTMLElement {
     this._F = own ? [{ M: own, name: config.floor_name, cfg: config }, ...more].filter((f) => f.M).map((f) => ({ M: f.M, name: f.name || `Map ${f.M.map_id}`, gen: !f.name, cfg: f.cfg })) : []; // gen: the robot's own name for it is better
     this._Fc = this._F; this._flKey = null; this._flT = 0; clearTimeout(this._flW); this._flW = null; this._saved = null; this._M = own; this._zKey = null; this._fl = null;
     this._planKey = null; this._sel = []; this._zone = null;
+    this._master = x50Master(this._hass, this._e.vac);
+    stationArtwork(this);
     if (this._root) this._full();
   }
 
   set hass(h) {
+    if (this._root && this._hass?.user?.id !== h?.user?.id) this._stopVideo();
     this._hass = h;
-    if (!this._root || !this._cfg) return;
+    if (!this._cfg) return;
+    const master = x50Master(h, this._e.vac);
+    if (this._master !== master) {
+      this._master = master;
+      stationArtwork(this);
+      if (this._root) this._full();
+    }
+    if (!this._root) return;
+    refreshRoom(this);
     const used = Object.values(this._e).map((k) => h && h.states && h.states[k]);
     const dark = !!(h && h.themes && h.themes.darkMode);
     if (this._used && used.every((s, i) => s === this._used[i]) && dark === this._dark) return; // nothing this card shows changed
@@ -1387,6 +2006,8 @@ class MovaGlassCard extends HTMLElement {
 
   connectedCallback() {
     if (!this._root) this._build();
+    this._onRoom = (ev) => { if (ev.detail.key === this._roomKey && ev.detail.storage === this._roomStore) refreshRoom(this, true); };
+    roomChanges.addEventListener("change", this._onRoom);
     this._ro = new ResizeObserver(() => { cancelAnimationFrame(this._raf); this._raf = requestAnimationFrame(() => this._full()); });
     this._ro.observe(this);
     this._onVis = () => { if (document.hidden) { this._joyEnd(); this._stopVideo(); } };
@@ -1396,6 +2017,8 @@ class MovaGlassCard extends HTMLElement {
     if (this._cfg) this._full();
   }
   disconnectedCallback() {
+    roomChanges.removeEventListener("change", this._onRoom);
+    refreshRoom(this, true);
     if (this._ro) this._ro.disconnect(); (this._rechk || []).forEach(clearTimeout);
     document.removeEventListener("visibilitychange", this._onVis);
     window.removeEventListener("resize", this._onWin);
@@ -1451,7 +2074,8 @@ class MovaGlassCard extends HTMLElement {
     const vin = this.$(".volpop input");
     vin.addEventListener("input", () => { this.$(".volpop b").textContent = vin.value; });
     vin.addEventListener("change", () => this.call("vol", "number", "set_value", { value: +vin.value }, { entity_id: this._e.volume }));
-    stationImages().then(() => this._update());
+    if (this._cfg && this._stationKey) this._update();
+    else stationImages().then(() => this._update());
   }
 
   // ---------- layout: the card's own size decides wide, mid (two-row dock) or phone ----------
@@ -1464,6 +2088,8 @@ class MovaGlassCard extends HTMLElement {
   _full() {
     if (!this._root || !this._cfg) return;
     const scr = this.$(".screen");
+    scr.classList.toggle("custom-station", this._stationPics !== STATION);
+    refreshRoom(this);
     if (this._cfg.height) scr.style.height = this._cfg.height;
     // dvh: on iPhone 100vh reaches behind the browser's toolbar and hides the tab bar
     else if (this.getBoundingClientRect().height < 300) scr.style.height = `calc(${window.CSS && CSS.supports("height", "100dvh") ? "100dvh" : "100vh"} - var(--header-height, 56px) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))`;
@@ -1496,12 +2122,13 @@ class MovaGlassCard extends HTMLElement {
   _layout() {
     const scr = this.$(".screen"), W = this._W, H = this._H, phone = this._phone;
     const mach = this.$(".machine"), sa = this.$(".stacts"), gd = this.$(".ground"), main = this.$(".main"), dock = this.$(".dock");
+    const ratio = this._stationRatio || 1085 / 900;
     let mw, mx, my;
     if (this._tall) { // portrait: station top right under the title, its buttons on the same floor line at the left, panel full width below
       const st = this.$(".state"), h1 = st.querySelector("h1");
       mw = Math.min(165, W * .25); mx = W - 32 - mw / 2; my = st.offsetTop + h1.offsetTop + h1.offsetHeight + 14;
       st.style.maxWidth = (mx - mw / 2 - 56) + "px";
-      main.style.left = ""; main.style.bottom = (dock.offsetHeight + 34) + "px"; main.style.top = Math.round(my + mw * 1.2056 * .985 + 30) + "px";
+      main.style.left = ""; main.style.bottom = (dock.offsetHeight + 34) + "px"; main.style.top = Math.round(my + mw * ratio * .985 + 30) + "px";
     } else if (!phone) {
       const cmp = scr.classList.contains("compact"); // Duo open on its side: a wider left column for a bigger station (0.1.17)
       const mainL = Math.round(W >= 1200 ? Math.max(W * .506, W - 760) : W * (cmp ? .5 : .47));
@@ -1509,8 +2136,8 @@ class MovaGlassCard extends HTMLElement {
       this.$(".state").style.maxWidth = (mainL - 60) + "px"; // before measuring it: the subtitle wraps on the Duo
       const dockTop = H - 20 - dock.offsetHeight, stateBottom = this.$(".state").offsetTop + this.$(".state").offsetHeight;
       const top = stateBottom + (cmp ? 4 : 28), feetMax = dockTop - (cmp ? 10 + 40 + 8 : 24 + 44 + 22); // compact: tight gaps, a bigger station (0.1.21) // station buttons (44, compact 40) sit 22 (14) below the feet, 24 (16) above the dock
-      mw = Math.min(520, (feetMax - top) / (1.2056 * .985), mainL - 80);
-      mx = cmp ? mainL / 2 : Math.max(mw / 2 + 40, Math.min(320, mainL / 2)); my = top + Math.max(0, (feetMax - top - mw * 1.2056 * .985) / 2); // compact: centred between the screen edge and the panel
+      mw = Math.min(520, (feetMax - top) / (ratio * .985), mainL - 80);
+      mx = cmp ? mainL / 2 : Math.max(mw / 2 + 40, Math.min(320, mainL / 2)); my = top + Math.max(0, (feetMax - top - mw * ratio * .985) / 2); // compact: centred between the screen edge and the panel
     } else {
       main.style.left = main.style.bottom = "";
       this.$(".state").style.maxWidth = scr.classList.contains("low") ? (dock.offsetLeft - 38) + "px" : ""; // before measuring it
@@ -1518,24 +2145,32 @@ class MovaGlassCard extends HTMLElement {
       let top = stateBottom + 40, avail = dockTop - (16 + 44 + 14) - top;
       const tight = avail < 134; scr.classList.toggle("tight", tight); // short phone screen: tighten so the station buttons clear Start
       if (tight) { top = stateBottom + 10; avail += 30; }
-      mw = Math.max(90, Math.min(268, avail * 900 / 1085, W - 32));
-      mx = W / 2; my = top + Math.max(0, (avail - mw * 1085 / 900) / 2);
+      mw = Math.max(90, Math.min(268, avail / ratio, W - 32));
+      mx = W / 2; my = top + Math.max(0, (avail - mw * ratio) / 2);
       if (scr.classList.contains("land")) { // short landscape: the station fills the column left of the controls
         top = stateBottom + 12; avail = H - 104 - top;
-        mw = Math.min(avail * 900 / 1085, dock.offsetLeft - 32); mx = dock.offsetLeft / 2; my = top + Math.max(0, (avail - mw * 1085 / 900) / 2);
+        mw = Math.min(avail / ratio, dock.offsetLeft - 32); mx = dock.offsetLeft / 2; my = top + Math.max(0, (avail - mw * ratio) / 2);
       }
       if (cov) { // folded Duo: the station takes everything between the title, the column under the clock and the controls
         const R = W - 92; top = stateBottom + 8; avail = dock.offsetTop - 14 - top;
-        mw = Math.min(avail * 900 / 1085, R - 24); mx = R / 2 + 4; my = top + (avail - mw * 1085 / 900);
+        mw = Math.min(avail / ratio, R - 24); mx = R / 2 + 4; my = top + (avail - mw * ratio);
         scr.classList.remove("tight");
       }
     }
+    const atWall = this._cfg.station_placement === "wall" ||
+      ((!this._cfg.station_placement || this._cfg.station_placement === "auto") && this._compactDock);
+    if (atWall && !phone && !this._tall) mx = this.$(".main").offsetLeft / 2;
     mw = Math.max(phone ? 90 : 110, mw);
     mach.classList.toggle("big", mw >= 490); // room for "Clean water · OK" in every window
     mach.classList.toggle("tiny", mw < 240);
+    mach.style.aspectRatio = `1 / ${ratio}`;
     mach.style.width = mw + "px"; mach.style.left = (mx - mw / 2) + "px"; mach.style.top = my + "px"; mach.style.setProperty("--mw", mw + "px");
-    const mh = mw * 1085 / 900, feet = my + mh * .985;
-    gd.style.left = mx + "px"; gd.style.top = feet + "px"; gd.style.width = mw * .98 + "px";
+    scr.classList.toggle("at-wall", atWall);
+    const bounds = atWall && this._bounds;
+    const mh = mw * ratio, feet = my + mh * (bounds?.bottom || (atWall && this._stationPics !== STATION ? 1 : .985));
+    const centre = mx + mw * ((bounds?.centre ?? .5) - .5), width = mw * (bounds?.width || 1);
+    const wall = atWall && (this._compactDock ? { width: 418, depth: 416 } : { width: 460, depth: 480 });
+    gd.style.left = centre + "px"; gd.style.top = feet + "px"; gd.style.width = width * .98 + "px";
     sa.style.left = mx + "px"; sa.style.top = (feet + (this._tall || phone ? 14 : scr.classList.contains("compact") ? 8 : 22)) + "px";
     sa.classList.remove("noicon"); if (!phone && !this._tall && sa.offsetWidth > 2 * Math.min(mx, this.$(".main").offsetLeft - mx) - 32) sa.classList.add("noicon"); // 16 px clear of the edge and the panel
     if (this._tall) { sa.style.left = (40 + sa.offsetWidth / 2) + "px"; sa.style.top = (feet - 44) + "px"; }
@@ -1543,7 +2178,7 @@ class MovaGlassCard extends HTMLElement {
     if (phone && scr.classList.contains("cover")) { sa.style.left = (W - 90) + "px"; sa.style.top = "166px"; } // centred under iOS's clock
     this._seat();
     this._slabLens();
-    drawScene(this.$(".scene"), this.$(".screen").clientWidth, H, { left: this.$(".first").offsetLeft + mx - mw / 2, top: my, width: mw, height: mh }, this._day, phone || this._tall); // a small station needs the phone floor to stand on it
+    drawScene(this.$(".scene"), this.$(".screen").clientWidth, H, { left: this.$(".first").offsetLeft + centre - width / 2, top: my, width, height: mh, wall, feet }, this._day, phone || this._tall, this._cfg.floor_style); // a small station needs the phone floor to stand on it
     this._planKey = null; // size changed: redraw the plan
   }
   _seat() {
@@ -1601,6 +2236,14 @@ class MovaGlassCard extends HTMLElement {
     if (vac === "docked") return { key: "docked", title: "Docked" };
     return { key: "idle", title: "Idle" };
   }
+  get _compactDock() {
+    return this._cfg.station_profile === "x50_master" || (this._cfg.station_profile !== "v50" && this._master);
+  }
+  get _plumbed() {
+    const cfg = this._cfg;
+    if (cfg.water_supply === "tanks") return false;
+    return cfg.water_supply === "plumbed" || this._compactDock;
+  }
   get _day() { const t = this._cfg && this._cfg.theme; return t === "day" || (t !== "evening" && !!this._hass && !!this._hass.themes && this._hass.themes.darkMode === false); }
 
   _update(force) {
@@ -1608,6 +2251,7 @@ class MovaGlassCard extends HTMLElement {
     const scr = this.$(".screen"), M = this._M, on = this.online;
     // pending "sending" marks end when an entity this card uses changed
     Object.keys(this._pend).forEach((k) => { if (this._pend[k].used !== this._used) delete this._pend[k]; });
+    scr.classList.toggle("plumbed", this._plumbed);
     const day = this._day; if (scr.classList.contains("day") !== day) { scr.classList.toggle("day", day); if (this._W) { this._layout(); force = true; } }
     const ph = this._phase(), docked = ["docked", "washing", "drying", "emptying", "wash_paused", "unavailable"].includes(ph.key) || (ph.key === "idle" && this.sv("vac") !== "idle");
     scr.classList.toggle("unav", !on); scr.classList.toggle("away", !docked);
@@ -1653,9 +2297,10 @@ class MovaGlassCard extends HTMLElement {
   }
   _look(key) { const s = this.sv(key); const t = TANKS[key][s]; return t || (BAD.has(s) ? ["–", "off"] : [nice(String(s).replace(/_/g, " ")), "warn"]); }
   _station(ph, docked) {
-    const img = docked ? STATION.docked : STATION.away;
+    const pics = this._stationPics || STATION;
+    const img = docked ? pics.docked : pics.away;
     if (img != null && this._img !== img) { this._img = img; this.$$(".machine img").forEach((e) => { e.src = img; }); }
-    this.$(".machine").setAttribute("aria-label", `MOVA station, robot ${docked ? "docked" : ph.key === "returning" ? "returning" : "out"}`);
+    this.$(".machine").setAttribute("aria-label", `Robot station, robot ${docked ? "docked" : ph.key === "returning" ? "returning" : "out"}`);
     const bq = this.$(".bayq"); bq.querySelector("span").textContent = ph.key === "returning" ? "Returning" : "Robot away";
     // the robot reports one detergent state for both compartments (standard + pet odor)
     [["dirty_water_tank_status", "dirty", "Dirty water"], ["clean_water_tank_status", "clean", "Clean water"], ["dust_bag_status", "bag", "Dust bag"], ["detergent_status", "det", "Detergent pod (standard and pet odor)"]].forEach(([k, c, n]) => {
@@ -1755,6 +2400,7 @@ class MovaGlassCard extends HTMLElement {
       case "unvideo": this._stopVideo(); break;
       case "sound": this._sound(!this._listening); break;
       case "photo": this._photo(); break;
+      case "bgshot": this._roomShot(); break;
       case "dstop": this._joyEnd(true); break;
       case "run": this.call("run:" + b.dataset.id, "vacuum", "send_command", { command: "start_shortcut", params: { id: +b.dataset.id } }, vac); break;
       default: if (/^sk/.test(b.dataset.act)) this._skClick(b.dataset.act, b);
@@ -2152,10 +2798,12 @@ class MovaGlassCard extends HTMLElement {
     if (customElements.get("ha-camera-stream")) { el = document.createElement("ha-camera-stream"); el.hass = this._hass; el.stateObj = so; el.muted = true; el.controls = false; }
     else { el = document.createElement("img"); el.alt = "Live video"; el.src = so.attributes && so.attributes.entity_picture || ""; }
     box.appendChild(el);
+    const label = /^de\b/i.test(this._hass?.language) ? "Livebild als Hintergrund" : "Use frame as background";
     box.insertAdjacentHTML("beforeend", `<div class="lg live"><i></i>Live</div><button class="lg round camx" data-act="unvideo" aria-label="Stop live video">${svg("close")}</button>
 <button class="lg round cbtn s" data-act="sound" aria-label="Robot sound" aria-pressed="false">${svg("mute")}</button>
 <button class="lg round cbtn m" aria-label="Talk through the robot" aria-pressed="false">${svg("mic")}</button>
 <button class="lg round cbtn p" data-act="photo" aria-label="Take a photo">${svg("photo")}</button>
+<button class="lg round cbtn bgshot" data-act="bgshot" aria-label="${label}" title="${label}">${svg("bgshot")}</button>
 <div class="lg camn" role="status"></div>`);
     this.$(".poster").style.display = "none";
     // tap to start, tap to send: on iPhone a hold was cancelled by the microphone prompt and by the mic's start-up
@@ -2163,6 +2811,7 @@ class MovaGlassCard extends HTMLElement {
   }
   _stopVideo() {
     if (!this._root) return;
+    this._shot?.close();
     const box = this.$(".stream"); if (!box.firstChild) return;
     this._talkUp(false); clearTimeout(this._noteT); clearTimeout(this._soundT);
     if (this._listening) { this._listening = false; this._rest("mova_listen", { on: false }); } // the robot's microphone never stays on
@@ -2503,18 +3152,119 @@ class MovaGlassCard extends HTMLElement {
     const r = audio ? await this._rest("mova_talk", { audio, mime: blob.type }) : { ok: false, status: -1, body: {} };
     this._note(r.ok ? "Played on the robot" : this._why(r, "The robot did not play it"), 4000);
   }
+  // Freeze pixels before opening the dialog. The live player keeps running.
+  _frame() {
+    const de = /^de\b/i.test(this._hass?.language);
+    const v = this._pic();
+    const w = v?.videoWidth || v?.naturalWidth || v?.width, h = v?.videoHeight || v?.naturalHeight || v?.height;
+    if (!w || !h || (v.tagName === "VIDEO" && v.readyState < 2)) {
+      this._note(de ? "Noch kein Bild" : "No picture yet"); return;
+    }
+    const cv = document.createElement("canvas"), c = cv.getContext("2d");
+    cv.width = w; cv.height = h; c.drawImage(v, 0, 0, w, h);
+    const sample = document.createElement("canvas"), s = sample.getContext("2d");
+    sample.width = 32; sample.height = 18; s.drawImage(cv, 0, 0, 32, 18);
+    const px = s.getImageData(0, 0, 32, 18).data;
+    for (let i = 0; i < px.length; i += 4) if (Math.max(px[i], px[i + 1], px[i + 2]) >= 16) return cv;
+    this._note(de ? "Schwarzes Bild verworfen" : "Black frame discarded", 5000);
+  }
+
+  _roomShot() {
+    if (this._shot) return;
+    const de = /^de\b/i.test(this._hass?.language), t = (en, german) => de ? german : en;
+    const key = roomKey(this._hass, this._e.vac);
+    if (!key) { this._note(t("No user or robot", "Benutzer oder Roboter fehlt")); return; }
+    let frame;
+    try { frame = this._frame(); }
+    catch { this._note(t("Cannot read this stream", "Stream nicht lesbar")); return; }
+    if (!frame) return;
+    const storage = roomStore(this._hass, this._cfg);
+    const mode = roomMode(this._cfg), choose = mode === "drive";
+    const dialog = document.createElement("dialog");
+    dialog.className = "room-shot";
+    dialog.setAttribute("aria-labelledby", "room-shot-title");
+    const away = t("Only when away", "Nur unterwegs"), always = t("Always", "Immer");
+    dialog.innerHTML = `<h2 id="room-shot-title">${t("Use frame as background", "Livebild als Hintergrund")}</h2>
+      <canvas tabindex="0" aria-label="${t("Crop, use arrow keys to pan", "Ausschnitt mit Pfeiltasten verschieben")}"></canvas>
+      <p>${t("Zoom in, then drag to reframe.", "Zum Verschieben erst zoomen, dann das Bild ziehen.")}</p>
+      <label><span>Zoom</span><input type="range" min="1" max="3" step=".05" value="1"></label>
+      <label><span>${t("Lift shadows", "Tiefen aufhellen")}</span><input type="range" min="0" max="100" value="0"></label>
+      ${choose ? `<label><span>${t("Show", "Anzeigen")}</span><select><option value="away">${away}</option><option value="always">${always}</option></select></label>`
+        : `<p>${t("Editor setting", "Einstellung im Editor")} · ${mode === "always" ? always : mode === "away" ? away : t("Off. Select Drive in the editor to display this photo.", "Aus. Zur Anzeige im Editor „Drive“ wählen.")}</p>`}
+      <p>${storage === "ha"
+        ? t("Replaces this robot’s photo on all devices using your Home Assistant account.", "Ersetzt das Foto dieses Roboters auf allen Geräten mit deinem Home-Assistant-Konto.")
+        : t("Replaces the photo in this browser only.", "Ersetzt das Foto nur in diesem Browser.")}</p>
+      <p role="status"></p><footer><button type="button">${t("Cancel", "Abbrechen")}</button>
+      <button type="button">${mode === "off" ? t("Save photo", "Foto speichern") : t("Apply", "Übernehmen")}</button></footer>`;
+    const view = dialog.querySelector("canvas"), [zoom, lift] = dialog.querySelectorAll("input");
+    const [cancel, save] = dialog.querySelectorAll("button"), select = dialog.querySelector("select");
+    if (select && this._driveMode === "always") select.value = "always";
+    const w = frame.width, h = frame.height;
+    let x = .5, y = .5, drag;
+    const render = (out = view) => {
+      const z = +zoom.value, half = .5 / z;
+      x = Math.max(half, Math.min(1 - half, x)); y = Math.max(half, Math.min(1 - half, y));
+      out.width = Math.min(out === view ? 800 : w, Math.round(w / z));
+      out.height = Math.max(1, Math.round(out.width * h / w));
+      const ctx = out.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(frame, (x - half) * w, (y - half) * h, w / z, h / z, 0, 0, out.width, out.height);
+      if (+lift.value) {
+        const image = ctx.getImageData(0, 0, out.width, out.height), pixels = image.data;
+        const lut = Uint8ClampedArray.from({ length: 256 }, (_, i) => 255 * (i / 255) ** (1 - +lift.value * .005));
+        for (let i = 0; i < pixels.length; i += 4) for (let k = i; k < i + 3; k++) pixels[k] = lut[pixels[k]];
+        ctx.putImageData(image, 0, 0);
+      }
+    };
+    zoom.oninput = lift.oninput = () => render();
+    view.onpointerdown = (ev) => {
+      view.setPointerCapture(ev.pointerId);
+      drag = { id: ev.pointerId, x, y, left: ev.clientX, top: ev.clientY };
+    };
+    view.onlostpointercapture = () => { drag = null; };
+    view.onpointermove = (ev) => {
+      if (drag?.id !== ev.pointerId) return;
+      x = drag.x - (ev.clientX - drag.left) / view.clientWidth / zoom.value;
+      y = drag.y - (ev.clientY - drag.top) / view.clientHeight / zoom.value;
+      render();
+    };
+    view.onkeydown = (ev) => {
+      const delta = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[ev.key];
+      if (!delta) return;
+      ev.preventDefault(); x += delta[0] * .025; y += delta[1] * .025; render();
+    };
+    dialog.onclose = () => { dialog.remove(); if (this._shot === dialog) this._shot = null; };
+    cancel.onclick = () => dialog.close();
+    dialog.oncancel = (e) => { if (save.disabled) e.preventDefault(); };
+    save.onclick = async () => {
+      if (save.disabled) return;
+      save.disabled = cancel.disabled = true;
+      const show = select?.value || (mode === "always" ? "always" : "away");
+      try {
+        const out = document.createElement("canvas"); render(out);
+        const file = await new Promise((resolve) => out.toBlob(resolve, "image/jpeg", .93));
+        if (!dialog.open || key !== roomKey(this._hass, this._e.vac)) return;
+        if (!file) throw Error();
+        await saveRoom(this._hass, this._e.vac, storage, file, show,
+          () => dialog.open && key === roomKey(this._hass, this._e.vac) && storage === roomStore(this._hass, this._cfg));
+        if (dialog.open) { dialog.close(); this._note(t("Room photo saved", "Raumfoto gespeichert")); }
+      } catch {
+        dialog.querySelector("[role=status]").textContent = storage === "ha" ? t("Could not save to HA.", "Speichern in HA fehlgeschlagen.") : t("Could not save in this browser.", "Lokales Speichern fehlgeschlagen.");
+        save.disabled = cancel.disabled = false;
+      }
+    };
+    render();
+    this._shot = dialog;
+    this._root.append(dialog);
+    dialog.showModal();
+  }
+
   // a frame of the playing video, as the vendor app does. Everything up to share() runs inside the tap: iOS opens
   // the share sheet (Save Image) only from the tap itself. Never camera.snapshot: it opens a second pull, and
   // the robot answers one at a time.
   _photo() {
     try {
-      const v = this._pic(), w = v && (v.videoWidth || v.naturalWidth || v.width), h = v && (v.videoHeight || v.naturalHeight || v.height);
-      if (!w || !h) { this._note("No picture yet"); return; }
-      const draw = (cw, ch) => { const cv = document.createElement("canvas"); cv.width = cw; cv.height = ch; const g = cv.getContext("2d"); g.drawImage(v, 0, 0, cw, ch); return [cv, g]; };
-      const px = draw(32, 18)[1].getImageData(0, 0, 32, 18).data; // iOS Safari can hand a black frame from its own HLS player
-      let dark = true; for (let i = 0; i < px.length && dark; i += 4) dark = px[i] < 16 && px[i + 1] < 16 && px[i + 2] < 16;
-      if (dark) { this._note("The picture came out black: not saved", 5000); return; }
-      const url = draw(w, h)[0].toDataURL("image/jpeg", 0.92), bin = atob(url.split(",")[1]), bytes = new Uint8Array(bin.length);
+      const frame = this._frame(); if (!frame) return;
+      const url = frame.toDataURL("image/jpeg", 0.92), bin = atob(url.split(",")[1]), bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       const d = new Date(), p = (n) => String(n).padStart(2, "0");
       const name = `mova-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.jpg`;
@@ -2563,6 +3313,7 @@ class MovaGlassCard extends HTMLElement {
         + low.map((r) => { const c = r.v >= 70 ? "var(--green)" : r.v >= 40 ? "#C7D63A" : "var(--amber)"; return `<div class="lg panel nrow"><i class="dot" style="background:${c};color:${c}"></i><div class="t"><b>${r.act}</b><small>${r.n} at ${Math.round(r.v)} %${r.h != null ? ` · about ${Math.round(r.h)} h of use left` : ""}</small></div>${r.rst ? `<button class="nrst t ${r.rst}" data-act="creset" data-k="${r.k}" aria-label="${r.rst === "arm" ? "Tap again to reset" : "Reset"}: ${r.n}">${r.rst === "arm" ? "Tap again" : r.rst === "send" ? "Resetting" : "Reset"}</button>` : ""}</div>`; }).join("");
     }
     const tiles = [["clean_water_tank_status", "Clean water"], ["dirty_water_tank_status", "Dirty water"], ["dust_bag_status", "Dust bag"], ["detergent_status", "Detergent"], ["mop_pad", "Mop pads"]]
+      .filter(([k]) => !this._plumbed || !k.endsWith("_water_tank_status"))
       .map(([k, n]) => { const [w, look] = this._look(k); return `<div class="lg panel stile ${look === "ok" ? "" : look === "off" ? "off" : "warn"}"><b class="t"><i></i>${esc(w)}</b><span class="t">${n}</span></div>`; }).join("");
     if (tiles !== this._tilesKey) { this._tilesKey = tiles; this.$(".stiles").innerHTML = tiles; }
     this.$(".lastc").innerHTML = this._lastClean();
@@ -2724,8 +3475,14 @@ class MovaGlassCard extends HTMLElement {
 }
 
 if (!customElements.get("mova-glass-card")) {
+  customElements.define("mova-glass-card-editor", MovaGlassEditor);
   customElements.define("mova-glass-card", MovaGlassCard);
   window.customCards = window.customCards || [];
-  window.customCards.push({ type: "mova-glass-card", name: "MOVA glass card", description: "MOVA V50 Ultra: the station, the plan, drive and care, from the mova-local add-on.", preview: false });
+  window.customCards.push({
+    type: "mova-glass-card", name: "MOVA Glass Card", preview: false,
+    description: "MOVA Local · MOVA and Dreame robots, station, maps, live camera and care.",
+    getEntitySuggestion: (hass, entityId) => movaVacuum(hass, entityId)
+      ? { config: { type: "custom:mova-glass-card", ...glassDefaults(hass, [entityId]) } } : null,
+  });
   console.info(`%c MOVA-GLASS-CARD %c ${VERSION} `, "color:#fff;background:#0A84FF;font-weight:700", "color:#0A84FF;background:#fff");
 }
