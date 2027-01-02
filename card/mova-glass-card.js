@@ -1099,20 +1099,131 @@ function planksTex(gk = 1) {
   c.globalCompositeOperation = "soft-light"; c.globalAlpha = .35; c.fillStyle = c.createPattern(noiseCanvas(), "repeat"); c.fillRect(0, 0, W, H);
   return t;
 }
-let TEX = null;
-function drawScene(cv, W, H, m, DAY, PHONE) {
+// The station backdrop is independent of the saved maps and their room materials.
+// Texture coordinates are millimetres. Each surface repeats on whole tile/board edges.
+const FLOOR_STYLES = {
+  // kind, hue, saturation, lightness, grout
+  terracotta:     ["clay", 17, 52, 52, "#b69b81"],
+  tile_sand:      ["tile", 36, 24, 76, "#9d9180"],
+  tile_gray:      ["tile", 210, 4, 65, "#727271"],
+  tile_graphite:  ["tile", 213, 6, 35, "#858381"],
+  laminate_ash:   ["board", 37, 26, 78],
+  laminate_oak:   ["board", 33, 47, 62],
+  laminate_gray:  ["board", 28, 6, 56],
+  laminate_walnut: ["board", 23, 35, 38],
+};
+
+// Layer different scales of the same seeded noise. Long, narrow patches give
+// the boards fibres, square patches give the tiles a cloudy fired surface.
+function surfaceGrain(c, layers) {
+  c.save();
+  c.globalCompositeOperation = "soft-light";
+  for (const [sx, sy, alpha] of layers) {
+    const pat = c.createPattern(noiseCanvas(), "repeat");
+    pat.setTransform(new DOMMatrix([sx, 0, 0, sy, 0, 0]));
+    c.fillStyle = pat; c.globalAlpha = alpha;
+    c.fillRect(0, 0, c.canvas.width, c.canvas.height);
+  }
+  c.restore();
+}
+
+function tileTex([kind, hue, sat, light, grout]) {
+  const clay = kind === "clay", size = clay ? 320 : 480, gap = clay ? 9 : 4;
+  const t = document.createElement("canvas"); t.width = t.height = size * (clay ? 5 : 3);
+  const c = t.getContext("2d"), R = rng(781);
+  c.fillStyle = grout; c.fillRect(0, 0, t.width, t.height);
+  for (let y = 0; y < t.height; y += size) for (let x = 0; x < t.width; x += size) {
+    const h = hue + (R() - .5) * (clay ? 7 : 2), l = light + (R() - .5) * (clay ? 10 : 4);
+    const d = size - gap, r = clay ? 5 + R() * 5 : 2;
+    c.save(); c.translate(x + gap / 2, y + gap / 2);
+    rr(c, 0, 0, d, d, r);
+    c.strokeStyle = "rgba(45,28,16,.36)"; c.lineWidth = clay ? 5 : 2; c.stroke();
+    c.clip();
+    const tone = c.createLinearGradient(0, d, d, 0);
+    tone.addColorStop(0, `hsl(${h},${sat}%,${l + 2}%)`);
+    tone.addColorStop(1, `hsl(${h},${sat}%,${l - 2}%)`);
+    c.fillStyle = tone; c.fillRect(0, 0, d, d);
+    const bevel = c.createLinearGradient(0, d, d, 0);
+    bevel.addColorStop(0, "rgba(255,244,215,.46)"); bevel.addColorStop(1, "rgba(56,29,12,.42)");
+    c.strokeStyle = bevel; c.lineWidth = clay ? 7 : 3; c.stroke();
+    if (clay) {
+      // Soft variations in the firing and a few tiny pores in the glaze.
+      for (let i = 0; i < 32; i++) {
+        const a = R() * d, b = R() * d, radius = 12 + R() * 82;
+        const wash = c.createRadialGradient(a, b, 0, a, b, radius);
+        const tint = R() < .5 ? "255,198,120" : "90,31,16";
+        wash.addColorStop(0, `rgba(${tint},.14)`); wash.addColorStop(1, `rgba(${tint},0)`);
+        c.fillStyle = wash; c.fillRect(a - radius, b - radius, radius * 2, radius * 2);
+      }
+      c.fillStyle = "rgba(80,35,16,.26)";
+      for (let i = 0; i < 130; i++) c.fillRect(R() * d, R() * d, 1 + R() * 2, 1 + R() * 2);
+    }
+    c.restore();
+  }
+  surfaceGrain(c, clay ? [[23, 23, .42], [6, 6, .32], [1, 1, .52]] : [[45, 45, .22], [8, 8, .15], [1, 1, .3]]);
+  return t;
+}
+
+function laminateTex([, hue, sat, light]) {
+  const t = document.createElement("canvas"), w = 190, len = 1280;
+  t.width = w * 8; t.height = len * 2;
+  const c = t.getContext("2d"), R = rng(7312);
+  for (let col = 0; col < 8; col++) for (let row = 0; row < 2; row++) {
+    const x = col * w, y = row * len - (col * 5 % 8) * len / 8;
+    const h = hue + R() * 4 - 2, l = light + R() * 9 - 4.5;
+    const centre = 34 + R() * (w - 68), knot = 250 + R() * (len - 500), phase = R() * 6;
+    const lines = [];
+    for (let u = -10; u < w + 10; u += 2 + R() * 3) {
+      const path = new Path2D(), delta = u - centre;
+      const bend = Math.sign(delta) * 19 * Math.exp(-Math.abs(delta) / 35);
+      for (let v = 0; v <= len; v += 16) {
+        const drift = 5 * Math.sin(v * .005 + phase) + 2 * Math.sin(v * .012 + u * .043);
+        const grain = bend * Math.exp(-(((v - knot) / (75 + Math.abs(delta) * 4)) ** 2));
+        path.lineTo(u + drift + grain + R() * .8, v);
+      }
+      lines.push([path, .5 + R() * 2.5, R() < .65 ? "rgba(42,23,11,.13)" : "rgba(255,244,212,.13)"]);
+    }
+    for (const top of y < 0 ? [y, y + t.height] : [y]) {
+      c.save(); c.translate(x, top); c.beginPath(); c.rect(0, 0, w, len); c.clip();
+      const tone = c.createLinearGradient(0, 0, w, 0);
+      for (const [pos, dl] of [[0, -3], [.36, 2], [.8, -1], [1, 1]]) tone.addColorStop(pos, `hsl(${h},${sat}%,${l + dl}%)`);
+      c.fillStyle = tone; c.fillRect(0, 0, w, len);
+      for (const [path, width, colour] of lines) { c.lineWidth = width; c.strokeStyle = colour; c.stroke(path); }
+      c.fillStyle = "rgba(40,26,15,.53)"; c.fillRect(0, 0, 2, len); c.fillRect(0, 0, w, 2);
+      c.fillStyle = "rgba(255,247,233,.28)"; c.fillRect(2, 0, 2, len); c.fillRect(0, 2, w, 2);
+      c.restore();
+    }
+  }
+  surfaceGrain(c, [[14, 240, .27], [2, 46, .42], [1, 1, .24]]);
+  return t;
+}
+
+// Keep one shared texture, even when trying every finish in the dashboard editor.
+let floorTex;
+function floorSpec(style) {
+  return typeof style === "string" && Object.prototype.hasOwnProperty.call(FLOOR_STYLES, style) ? FLOOR_STYLES[style] : null;
+}
+function floorTexture(spec) {
+  if (!floorTex || floorTex.spec !== spec) {
+    const canvas = !spec ? planksTex() : spec[0] === "board" ? laminateTex(spec) : tileTex(spec);
+    floorTex = { spec, canvas };
+  }
+  return floorTex.canvas;
+}
+
+function drawScene(cv, W, H, m, DAY, PHONE, floorStyle) {
   const dpr = window.devicePixelRatio || 1;
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
   const c = cv.getContext("2d");
-  if (!TEX) { TEX = planksTex(); }
   const cx = m.left + m.width / 2, yF = m.top + m.height * .985;
   const hcam = 600, sF = m.width / 460;
   const yh = yF - sF * hcam, Fz = PHONE ? 820 : 1000, yWB = yh + hcam * Fz / 2500;
+  const spec = floorSpec(floorStyle);
   const capY = PHONE ? yF + 260 : 1e9;
-  const pat = c.createPattern(TEX, "repeat");
+  const pat = c.createPattern(floorTexture(spec), "repeat");
   for (let py = Math.max(0, Math.floor(yWB * dpr)); py < cv.height; py++) {
     const y = (py + .5) / dpr; let s, v;
-    if (y < capY) { s = (y - yh) / hcam; v = hcam * Fz / (y - yh); } else { s = (capY - yh) / hcam; v = hcam * Fz / (capY - yh) - (y - capY) / s; }
+    if (spec || y < capY) { s = (y - yh) / hcam; v = hcam * Fz / (y - yh); } else { s = (capY - yh) / hcam; v = hcam * Fz / (capY - yh) - (y - capY) / s; }
     pat.setTransform(new DOMMatrix([dpr * s, 0, 0, 1, dpr * (cx + 137 * s), py - v * 1.0])); // one texture for the whole floor: a blurred far texture showed as a band; the soft depth of field below is enough
     c.fillStyle = pat; c.fillRect(0, py, cv.width, 1);
   }
@@ -1164,6 +1275,12 @@ function drawScene(cv, W, H, m, DAY, PHONE) {
       if (PHONE) { const lg = c.createLinearGradient(0, capY, 0, H); lg.addColorStop(0, "rgba(0,0,0,0)"); lg.addColorStop(.15, "rgba(0,0,0,.1)"); lg.addColorStop(1, "rgba(0,0,0,.3)"); c.globalCompositeOperation = "source-over"; c.fillStyle = lg; c.fillRect(0, capY, W, H - capY); }
     }
   });
+  // On phones the slider text sits directly over the floor, without a glass panel.
+  if (PHONE && DAY && spec && spec[3] < 60) {
+    const light = c.createLinearGradient(0, Math.max(yWB, H - 350), 0, H);
+    light.addColorStop(0, "rgba(255,249,240,0)"); light.addColorStop(.64, "rgba(255,249,240,.42)");
+    c.fillStyle = light; c.fillRect(0, yWB, W, H - yWB);
+  }
   c.save(); c.globalCompositeOperation = "multiply";
   const vg = c.createRadialGradient(W / 2, H * .5, Math.min(W, H) * .45, W / 2, H * .5, Math.hypot(W, H) * .62); vg.addColorStop(0, "#fff"); vg.addColorStop(1, DAY ? "#e6ddd2" : "#7a6a5e"); c.fillStyle = vg; c.fillRect(0, 0, W, H); c.restore();
 }
@@ -1543,7 +1660,7 @@ class MovaGlassCard extends HTMLElement {
     if (phone && scr.classList.contains("cover")) { sa.style.left = (W - 90) + "px"; sa.style.top = "166px"; } // centred under iOS's clock
     this._seat();
     this._slabLens();
-    drawScene(this.$(".scene"), this.$(".screen").clientWidth, H, { left: this.$(".first").offsetLeft + mx - mw / 2, top: my, width: mw, height: mh }, this._day, phone || this._tall); // a small station needs the phone floor to stand on it
+    drawScene(this.$(".scene"), this.$(".screen").clientWidth, H, { left: this.$(".first").offsetLeft + mx - mw / 2, top: my, width: mw, height: mh }, this._day, phone || this._tall, this._cfg.floor_style); // a small station needs the phone floor to stand on it
     this._planKey = null; // size changed: redraw the plan
   }
   _seat() {
