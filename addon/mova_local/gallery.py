@@ -1,7 +1,8 @@
 """Gallery (PHASE2 §A6, §E F7): obstacle photos, saved maps, Wi-Fi map, recovery maps and history maps.
 
 One provider: routes (peer class "ha") and the sensor `obstacles`. Pictures come from stored uploads; the only robot calls are
-one 4/6 per obstacle photo (photos.py: guard ledger R2/R3, never twice) and action 6/4 on request (Wi-Fi map).
+one 4/6 per obstacle photo (photos.py: guard ledger R2/R3, never twice) and action 6/4 on request (Wi-Fi map). A photo
+the robot uploaded by itself is served from that upload and never asked for.
 A picture that cannot be shown is a 404 JSON {"available": false, "reason": ...}, never a broken image.
 
 Wiring (slice W, __main__.py):
@@ -26,8 +27,8 @@ import logging
 import time
 import urllib.parse
 
-from . import frames, mapdata, mapimg
-from .photos import ANSWER_WITHIN, Photos
+from . import cipher, frames, mapdata, mapimg
+from .photos import ANSWER_WITHIN, Photos, open_sent, sent
 from .photos import FILENAME as PHOTO_NAME
 
 RECOVERY_LIST = (6, 9)  # [T types.py:1682]: JSON with object_name/obj_name, or the bare name [T device.py:974-989]
@@ -84,7 +85,12 @@ def photo_id(o):
     """A name for an object's photo that does not give the robot's file name away; None without a photo. The same in the
     live map and in the history map of that clean, where the object's number can differ."""
     file = _photo_file(o)
-    return hashlib.sha256(file.removeprefix("/").encode()).hexdigest()[:16] if file else None
+    if file is None:
+        return None
+    name = file.removeprefix("/")
+    if not PHOTO_NAME.fullmatch(name):  # data/record/<n>.jpg (r2338a): a number can come back, the object id tells them apart
+        name = f"{name}-{o.get('object_id')}"
+    return hashlib.sha256(name.encode()).hexdigest()[:16]
 
 
 def decode_text(text):
@@ -203,8 +209,28 @@ class Gallery:
             self._photos = Photos(_Robot(ctx), self.store, self.request_photos, pwd=True)  # R22 canary
         return self._photos
 
+    def _sent(self, o):
+        """The upload of this photo that the robot sent by itself (photos.sent), or None."""
+        return sent(self.store, _photo_file(o), o.get("object_id"), o.get("key"))
+
+    def _open_sent(self, o):
+        """(JPEG or None, reason) of a photo the robot sent by itself; (None, None) when it sent none."""
+        path = self._sent(o)
+        if path is None:
+            return None, None
+        try:
+            data = open_sent(path, o["key"])
+        except cipher.OpensslUnavailable:
+            log.warning("photo: openssl did not run; tried again on the next call")
+            return None, "not now"
+        return (data, None) if data is not None else (None, "undecodable")
+
     def stored_photo(self, o):
-        """The photo of an obstacle when it is on disk already, else None. Never asks the robot (ask_photo does)."""
+        """The photo of an obstacle when it is on disk already, else None. Never asks the robot (ask_photo does). One the
+        robot sent by itself is still encrypted there."""
+        path = self._sent(o)
+        if path is not None:
+            return path
         file = _photo_file(o)
         if file is None or not PHOTO_NAME.fullmatch(file.removeprefix("/")):
             return None
@@ -223,10 +249,16 @@ class Gallery:
     async def ask_photo(self, ctx, o):
         """(JPEG or None, reason) of an object, asking the robot when the photo is not on disk, also while it cleans.
         Does not wait: "asked" says to call again. "gone": it was asked for once and did not come (R3: never twice).
-        "not now": the request did not reach the robot. "off": obstacle_photos is off."""
+        "not now": the request did not reach the robot. "off": obstacle_photos is off. A photo the robot sent by itself is
+        answered at once; "undecodable": its key does not open it, and its name is not one to ask the robot for."""
         file, pid = _photo_file(o), photo_id(o)
-        if pid is None or not PHOTO_NAME.fullmatch(file.removeprefix("/")):
+        if pid is None:
             return None, "no photo"
+        data, reason = await asyncio.to_thread(self._open_sent, o)
+        if data is not None or reason == "not now":
+            return data, reason
+        if not PHOTO_NAME.fullmatch(file.removeprefix("/")):
+            return None, reason or "no photo"
         data = await self._disk.get(file)
         if data is not None:
             return (data, None) if data.startswith(b"\xff\xd8\xff") else (None, "gone")
@@ -395,7 +427,9 @@ class Gallery:
         file = _photo_file(o) if o is not None else None
         if file is None:
             return _na("no photo")
-        data = await self.photos(ctx).get(file)
+        data, _reason = await asyncio.to_thread(self._open_sent, o)
+        if data is None:
+            data = await self.photos(ctx).get(file)
         if data is None:
             return _na("no photo")
         if not data.startswith(b"\xff\xd8\xff"):

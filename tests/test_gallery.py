@@ -577,3 +577,81 @@ def test_ask_photo_waits_for_a_late_upload(tmp_path, monkeypatch):
     assert [r for _, r in ask(g, ctx, 2, 0.15)] == ["asked", "asked"]  # timed out, but it can still come
     monkeypatch.setattr(gallery, "LATE", 0.0)
     assert [r for _, r in ask(g, ctx)] == ["gone"] and len(ctx.calls) == 1
+
+
+# ---- photos the robot uploads by itself: camera/<file name>-<object id>, encrypted with the obstacle's key ----
+
+NUMBERED = "/data/record/15.jpg"
+needs_openssl = pytest.mark.skipif(cipher.openssl_path() is None, reason="needs the openssl CLI")
+
+
+def sent_ctx(tmp_path, file=NUMBERED, key="key-a", data=JPEG, name="camera/15.jpg-1001", **kw):
+    """One obstacle (object id 1001, key "key-a") and the robot's own upload of its photo, encrypted with key."""
+    ctx = Ctx(Store(tmp_path), tail={"ai_obstacle": [obstacle(file)]}, **kw)
+    put(ctx.store, name, robot_upload(data, key))
+    return gallery.Gallery(ctx.store, lambda: None, True), ctx
+
+
+@needs_openssl
+def test_a_photo_the_robot_sent_by_itself_is_served_without_asking(tmp_path):
+    g, ctx = sent_ctx(tmp_path)
+    o = ctx.map["obstacles"][0]
+    upload = ctx.store.resolve_upload("camera/15.jpg-1001")
+    before = upload.read_bytes()
+    assert g.stored_photo(o) == upload
+    assert ask(g, ctx, 2) == [(JPEG, None)] * 2
+    assert get(g, ctx, "/api/gallery/obstacle", "n=0") == (200, JPEG, {"Content-Type": "image/jpeg"})
+    assert not ctx.calls and upload.read_bytes() == before  # the robot is not asked, the upload stays encrypted
+    assert [p.name for p in ctx.store.uploads.rglob("*") if p.is_file()] == ["15.jpg-1001"]  # no plain copy
+
+
+@needs_openssl
+def test_a_sent_photo_with_a_name_the_robot_could_be_asked_for(tmp_path):
+    g, ctx = sent_ctx(tmp_path, file=PHOTO, name="camera/42.jpg-1001")
+    assert ask(g, ctx) == [(JPEG, None)] and not ctx.calls and not ctx.store.ledger_has(PHOTO.removeprefix("/"))
+
+
+@needs_openssl
+@pytest.mark.parametrize("kw", [{"key": "another"}, {"data": b"not a picture"}])
+def test_a_sent_photo_that_does_not_open(tmp_path, kw):
+    g, ctx = sent_ctx(tmp_path, **kw)
+    assert ask(g, ctx) == [(None, "undecodable")] and not ctx.calls
+    assert get(g, ctx, "/api/gallery/obstacle", "n=0")[0] == 404 and not ctx.calls
+
+
+@needs_openssl
+@pytest.mark.parametrize("name", ["camera/15.jpg-1002", "camera/16.jpg-1001", "camera/15.jpg", "camera/15.jpg-1001.part"])
+def test_the_upload_of_another_photo_is_not_taken(tmp_path, name):
+    g, ctx = sent_ctx(tmp_path, name=name)
+    assert g.stored_photo(ctx.map["obstacles"][0]) is None
+    assert ask(g, ctx) == [(None, "no photo")] and not ctx.calls
+
+
+def test_sent_refuses_odd_names_keys_and_sizes(tmp_path, monkeypatch):
+    monkeypatch.setattr(cipher, "openssl_path", lambda: "openssl")
+    store = Store(tmp_path)
+    put(store, "camera/15.jpg-1001", bytes(32))
+    assert photos.sent(store, NUMBERED, "1001", "key-a") == store.resolve_upload("camera/15.jpg-1001")
+    for args in ((None, "1001", "key-a"), (NUMBERED, None, "key-a"), (NUMBERED, "1001", None), (NUMBERED, "1001", "k"),
+                 (NUMBERED, "../1001", "key-a"), (NUMBERED, "", "key-a"), ("/data/record/..", "1001", "key-a"),
+                 ("/data/record/15.png", "1001", "key-a")):
+        assert photos.sent(store, *args) is None
+    for size in (0, 31):  # empty, or not whole AES blocks
+        put(store, "camera/15.jpg-1001", bytes(size))
+        assert photos.sent(store, NUMBERED, "1001", "key-a") is None
+    put(store, "camera/15.jpg-1001", bytes(32))
+    monkeypatch.setattr(cipher, "openssl_path", lambda: None)
+    assert photos.sent(store, NUMBERED, "1001", "key-a") is None  # nothing to open it with
+
+
+def test_a_sent_photo_is_tried_again_when_openssl_did_not_run(tmp_path, monkeypatch):
+    ctx = Ctx(Store(tmp_path), tail={"ai_obstacle": [obstacle(NUMBERED)]})
+    put(ctx.store, "camera/15.jpg-1001", bytes(32))
+    monkeypatch.setattr(cipher, "openssl_path", lambda: "/nonexistent/openssl")
+    assert ask(gallery.Gallery(ctx.store, lambda: None, True), ctx) == [(None, "not now")] and not ctx.calls
+
+
+def test_photo_id_tells_reused_numbers_apart():
+    one, two = (mapdata.decode({"ai_obstacle": [obstacle(f)]})["obstacles"][0] for f in (NUMBERED, PHOTO))
+    assert gallery.photo_id(one) != gallery.photo_id({**one, "object_id": "2002"})
+    assert gallery.photo_id(two) == gallery.photo_id({**two, "object_id": "2002"})  # unchanged for the other names
