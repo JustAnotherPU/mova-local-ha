@@ -9,12 +9,12 @@ For a simpler card on one screen, built around a drawing of the dock, see [dock-
 ## Install
 
 1. Copy this `card/` folder to `/config/www/mova-glass/`. The card loads `station.png` from the folder it is served from, so keep the two files together.
-2. Settings > Dashboards > three-dot menu > Resources > Add resource: URL `/local/mova-glass/mova-glass-card.js?v=0.1.35-editor1`, type JavaScript module. Change `?v=` when you update the file, so browsers fetch the new one.
+2. Settings > Dashboards > three-dot menu > Resources > Add resource: URL `/local/mova-glass/mova-glass-card.js?v=0.1.35-editor2`, type JavaScript module. Change `?v=` when you update the file, so browsers fetch the new one.
 3. In the dashboard editor, choose **Add card → MOVA Glass Card**. Check the suggested vacuum and optionally select a live camera. Choose a floor, lighting and station placement in the visual editor. Save the card.
 
 The editor uses Home Assistant's own form controls. On older frontends that load the form on demand, the basic form uses the prefix directly. Opening the editor again after Home Assistant loads the form enables the full picker. Advanced YAML settings, including manual plans, remain available. Automatic map loading needs the map package described below.
 
-The browser console shows `MOVA-GLASS-CARD 0.1.35-editor1` when it loaded.
+The browser console shows `MOVA-GLASS-CARD 0.1.35-editor2` when it loaded.
 
 Optional parts of the Drive tab:
 
@@ -95,9 +95,13 @@ The card looks for optional `x50-master-docked.png` and `x50-master-away.png` ne
 
 ## Local room photo
 
-In Drive, point the camera at the empty station and use **Take a photo** on the live stream. Save the picture. In the card editor open **Local room photo**, choose the saved JPEG, PNG or WebP, then select **Only when away** to show it while the robot is out. **Always** replaces the scene in both states. The status, controls and map remain live. A picture of an empty station will always show it empty.
+In **Drive**, start live video and tap the landscape icon beside the camera. This freezes a single frame from the current stream. Zoom, drag the picture or use the arrow keys to frame it, and lift dark shadows if needed. **Cancel** discards the preview. **Apply** replaces the local room photo with the adjusted JPEG. The regular camera button still downloads or shares a photo.
 
-The file is kept in IndexedDB on the current browser and Home Assistant origin, keyed by user and vacuum. The dashboard stores the mode only. Importing replaces the local photo for that user and vacuum immediately. Removing it also takes effect immediately, independently of saving the dashboard. Clearing site data removes it too. Other browsers without a local picture use the rendered scene. Browser storage is shared with other code on the same origin. Use a trusted dashboard and device.
+The default **Drive** setting starts with no room photo displayed. Choose **Only when away** in the preview for a picture of the empty dock, or **Always** for a permanent background. The dashboard editor can override this choice. Explicit **Off** keeps the rendered room even after a capture. Choose **Drive** to use the saved capture setting again.
+
+To use a JPEG, PNG or WebP from disk, open **Local room photo** in the editor and select **Only when away** or **Always**. Removing the local file restores the rendered scene.
+
+The file is kept in IndexedDB on the current browser and Home Assistant origin, keyed by user and vacuum. The dashboard stores only the display override. The Drive choice stays with the photo. Importing replaces the local photo for that user and vacuum immediately. Removing it also takes effect immediately, independently of saving the dashboard. Clearing site data removes it too. Other browsers without a local picture use the rendered scene. Browser storage is shared with other code on the same origin. Use a trusted dashboard and device.
 
 ## Floor behind the station
 
@@ -130,7 +134,7 @@ All finishes use the existing day and evening lighting. Missing or unknown value
 | `station_profile` | `auto` | `auto`, `v50`, `x50_master` |
 | `water_supply` | `auto` | `auto`, `tanks`, `plumbed` |
 | `station_placement` | `auto` | `auto`, `classic` or `wall` |
-| `room_photo` | `off` | `off`, `away`, `always` (local photo only) |
+| `room_photo` | `drive` | `drive`, `off`, `away`, `always` (local photo only) |
 | `height` | | CSS height of the card, e.g. `800px` |
 
 For a robot with a different station, put two matching pictures in `/config/www/mova-glass/` and add these keys to the card:

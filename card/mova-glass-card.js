@@ -1,5 +1,5 @@
 // mova-glass-card: Home Assistant card for the MOVA V50 Ultra (mova-local add-on). One file, no dependency.
-const VERSION = "0.1.35-editor1";
+const VERSION = "0.1.35-editor2";
 
 const STYLE = `
 :host{display:block;height:100%}
@@ -402,7 +402,27 @@ svg.g{width:20px;height:20px;flex:none;fill:currentColor}
 .live i{width:8px;height:8px;border-radius:50%;background:var(--red)}
 .camx{position:absolute;right:12px;top:10px;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:#fff;z-index:2}
 .cbtn{position:absolute;bottom:12px;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:#fff;z-index:2}
-.cbtn.s{left:calc(50% - 78px)}.cbtn.m{left:calc(50% - 22px);touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}.cbtn.p{left:calc(50% + 34px)}
+.cbtn.m{touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.cam .cbtn.s{left:calc(50% - 103px)}
+.cam .cbtn.m{left:calc(50% - 49px)}
+.cam .cbtn.p{left:calc(50% + 5px)}
+.cam .cbtn.bgshot{left:calc(50% + 59px)}
+.room-shot{position:fixed;inset:0;margin:auto;width:min(510px,94vw);max-height:92vh;max-height:92dvh;overflow:auto;
+  border:1px solid #ffffff2e;border-radius:22px;background:#1c1e22;color:white;box-shadow:0 12px 60px #0007;
+  padding:18px;font:14px/1.4 system-ui,sans-serif;color-scheme:dark;overscroll-behavior:contain}
+.room-shot::backdrop{background:#0009}
+.room-shot h2{font-size:19px;font-weight:650}
+.room-shot canvas{width:100%;display:block;touch-action:none;border-radius:12px;cursor:grab;margin-top:12px}
+.room-shot canvas:active{cursor:grabbing}
+.room-shot p{font-size:13px;color:#c5cad1;margin:7px 0}
+.room-shot label{display:flex;align-items:center;gap:12px;min-height:42px}
+.room-shot label span{width:115px}
+.room-shot input,.room-shot select{min-width:0;flex:1;accent-color:#5badff}
+.room-shot select{padding:7px;border-radius:8px;font:inherit}
+.room-shot footer{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:10px;margin-top:16px}
+.room-shot button{background:#34373d;border-radius:22px;padding:0 16px;min-height:44px;font-size:14px;font-weight:600}
+.room-shot button:last-child{background:#0668ce}
+.room-shot :focus-visible{outline:2px solid #85c7ff;outline-offset:2px}
 .cbtn[aria-pressed="true"]::before{background:rgba(255,255,255,.34)}
 .cbtn.m[aria-pressed="true"]::before{background:var(--red)}
 .cbtn:disabled{opacity:.45}
@@ -662,6 +682,7 @@ const ICON = {
   clock: '<path d="M10 1.8a8.2 8.2 0 1 1 0 16.4 8.2 8.2 0 0 1 0-16.4zm0 1.8a6.4 6.4 0 1 0 0 12.8 6.4 6.4 0 0 0 0-12.8zm0 1.6c.5 0 .9.4.9.9v3.5l2.4 1.4a.9.9 0 1 1-.9 1.6l-2.8-1.7a.9.9 0 0 1-.5-.8v-4c0-.5.4-.9.9-.9z"/>',
   mute: '<path d="M9.3 3.3c.6-.5 1.5-.1 1.5.7v12c0 .8-.9 1.2-1.5.7L5.6 13.6H3.4c-.8 0-1.4-.6-1.4-1.4V7.8c0-.8.6-1.4 1.4-1.4h2.2z"/><path d="M13.7 7.7l4.1 4.6M17.8 7.7l-4.1 4.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
   mic: '<path d="M10 2a2.8 2.8 0 0 1 2.8 2.8v4.6a2.8 2.8 0 0 1-5.6 0V4.8A2.8 2.8 0 0 1 10 2z"/><path d="M5 9.4a5 5 0 0 0 10 0M10 14.6v3.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+  bgshot: '<rect x="1.8" y="2.6" width="16.4" height="14.8" rx="3.2" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="6.4" cy="7.2" r="1.7"/><path d="M3 15l4.4-4.4 2.4 2.1 3.8-4.5L17 13v2.8H3z"/>',
   photo: '<path d="M7.4 3.5h5.2l1.2 1.8h1.9c1 0 1.8.8 1.8 1.8v7.1c0 1-.8 1.8-1.8 1.8H4.3c-1 0-1.8-.8-1.8-1.8V7.1c0-1 .8-1.8 1.8-1.8h1.9zM10 7.6a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" fill-rule="evenodd"/>',
   video: '<path d="M2.5 5.5c0-.8.7-1.5 1.5-1.5h8c.8 0 1.5.7 1.5 1.5v9c0 .8-.7 1.5-1.5 1.5H4c-.8 0-1.5-.7-1.5-1.5zm12 2.6 3-2c.5-.3 1 .1 1 .6v6.6c0 .5-.5.9-1 .6l-3-2z"/>',
   chev: '<path d="M7.3 4.3a1 1 0 0 1 1.4 0l5 5a1 1 0 0 1 0 1.4l-5 5a1 1 0 0 1-1.4-1.4l4.3-4.3-4.3-4.3a1 1 0 0 1 0-1.4z"/>',
@@ -1583,7 +1604,7 @@ function glassForm(language, picker) {
     floor_name: t("Floor name", "Etagenname"),
   };
   const hints = {
-    room_photo: t("Choose a picture below. It replaces the whole station scene.", "Bild unten auswählen. Es ersetzt die gesamte Stationsansicht."),
+    room_photo: t("Drive shows a photo only after you apply a frame in the live view.", "Drive zeigt erst ein Bild, wenn du es im Livebild übernimmst."),
     station_profile: t("Custom image paths below take priority.", "Eigene Bildpfade unten haben Vorrang."),
     water_supply: t("Auto hides the two water tanks for the X50 Master.", "Automatik blendet beim X50 Master beide Wassertanks aus."),
     camera_entity: t("Leave empty to use the robot’s _realtime camera.", "Leer lassen für die _realtime-Kamera des Roboters."),
@@ -1610,7 +1631,7 @@ function glassForm(language, picker) {
       ]),
       choice("theme", [["auto", "Follow Home Assistant", "Wie Home Assistant"], ["day", "Day", "Tag"], ["evening", "Evening", "Abend"]]),
       choice("station_placement", [["auto", "Automatic", "Automatisch"], ["classic", "Classic", "Klassisch"], ["wall", "Against the wall", "An der Wand"]]),
-      ...(picker ? [choice("room_photo", [["off", "Off", "Aus"], ["away", "Only when away", "Nur unterwegs"], ["always", "Always", "Immer"]])] : []),
+      ...(picker ? [choice("room_photo", [["drive", "Drive", "Drive"], ["off", "Off", "Aus"], ["away", "Only when away", "Nur unterwegs"], ["always", "Always", "Immer"]])] : []),
       group(t("Station and water", "Station und Wasser"), [
         choice("station_profile", [["auto", "Automatic", "Automatisch"], ["v50", "MOVA V50", "MOVA V50"], ["x50_master", "Dreame X50 Master", "Dreame X50 Master"]]),
         choice("water_supply", [["auto", "Automatic", "Automatisch"], ["plumbed", "Plumbed in", "Festwasseranschluss"], ["tanks", "Water tanks", "Wassertanks"]]),
@@ -1680,8 +1701,8 @@ function roomControls(editor) {
   box.translateLabels = (de) => {
     box.querySelector("summary").textContent = de ? "Lokales Raumfoto" : "Local room photo";
     box.querySelector("p").textContent = de
-      ? "Foto aus der Fahransicht oder vom Handy. Speichert oder löscht sofort ein Bild pro Roboter und HA-Nutzer in diesem Browser, auch wenn du den Editor abbrichst. Die Anzeige wählst du oben."
-      : "Use a Drive snapshot or phone picture. Saves or removes one image per robot and HA user in this browser immediately, even if you cancel editing. Choose when to show it above.";
+      ? "Foto aus der Fahransicht oder vom Handy. Speichert oder löscht sofort ein Bild pro Roboter und HA-Nutzer in diesem Browser, auch wenn du den Editor abbrichst. Für Datei-Import oben „Immer“ oder „Nur unterwegs“ wählen."
+      : "Use a Drive snapshot or phone picture. Saves or removes one image per robot and HA user in this browser immediately, even if you cancel editing. For imported files, select Always or Only when away above.";
     pick.textContent = de ? "Foto auswählen" : "Choose photo";
     clear.textContent = de ? "Lokal entfernen" : "Remove locally";
     box._saved = de ? "Foto lokal gespeichert." : "Photo saved locally.";
@@ -1691,12 +1712,24 @@ function roomControls(editor) {
   return box;
 }
 
+function roomMode(config) {
+  return config?.room_photo === false ? "off" : config?.room_photo || "drive";
+}
+
 function refreshRoom(card, force = false) {
-  const mode = card._cfg?.room_photo;
-  const key = card.isConnected && (mode === "always" || mode === "away") ? roomKey(card._hass, card._e?.vac) : null;
+  const mode = roomMode(card._cfg);
+  const key = card.isConnected && (mode === "drive" || mode === "always" || mode === "away") ? roomKey(card._hass, card._e?.vac) : null;
   const screen = card.$(".screen");
-  screen.classList.toggle("photo-away", mode === "away");
-  if (key === card._roomKey && !force) return;
+  if (key === card._roomKey && !force) {
+    if (mode === card._photoMode) return;
+    if (card._roomUrl && (mode !== "drive" || card._driveMode)) {
+      card._photoMode = mode;
+      screen.classList.toggle("photo-away", (mode === "drive" ? card._driveMode : mode) === "away");
+      return;
+    }
+  }
+  card._photoMode = mode;
+  card._driveMode = null;
   card._roomKey = key;
   const request = card._roomRequest = {};
   screen.classList.remove("with-photo");
@@ -1705,8 +1738,13 @@ function refreshRoom(card, force = false) {
   if (card._roomUrl) { URL.revokeObjectURL(card._roomUrl); card._roomUrl = null; }
   img.removeAttribute("src");
   if (!key) return;
-  roomFile(key).then((file) => {
-    if (!file || request !== card._roomRequest) return;
+  roomFile(key).then((record) => {
+    if (!record || request !== card._roomRequest) return;
+    const file = record instanceof Blob ? record : record.file;
+    card._driveMode = record.show;
+    const show = mode === "drive" ? record.show : mode;
+    if (show !== "always" && show !== "away") return;
+    screen.classList.toggle("photo-away", show === "away");
     img.onload = () => { if (request === card._roomRequest) screen.classList.add("with-photo"); };
     img.src = card._roomUrl = URL.createObjectURL(file);
   }).catch(() => {}); // private browsing or storage denied: retain the rendered room
@@ -1762,7 +1800,7 @@ class MovaGlassEditor extends HTMLElement {
     this._config = config;
     const p = config.entity_prefix || "mova_v50";
     this._data = { ...config, robot: config.entities?.[""] || `vacuum.${p}`, entity_prefix: p,
-      room_photo: config.room_photo || "off", station_profile: config.station_profile || "auto", water_supply: config.water_supply || "auto",
+      room_photo: roomMode(config), station_profile: config.station_profile || "auto", water_supply: config.water_supply || "auto",
       station_placement: config.station_placement || "auto", theme: config.theme || "auto", floor_style: config.floor_style || "wood" };
     this._form.data = this._data;
   }
@@ -1783,6 +1821,7 @@ class MovaGlassCard extends HTMLElement {
     if (!config || typeof config !== "object") throw new Error("mova-glass-card: config missing");
     const p = config.entity_prefix || "mova_v50";
     const id = (d, s) => (config.entities && config.entities[s]) || `${d}.${p}${s ? "_" + s : ""}`;
+    if (this._root && this._e && (this._e.vac !== id("vacuum", "") || this._e.camera !== (config.camera_entity || `camera.${p}_realtime`))) this._stopVideo();
     this._cfg = config;
     this._e = {
       vac: id("vacuum", ""), state: id("sensor", "state"), battery: id("sensor", "battery_level"), error: id("sensor", "error"), problem: id("binary_sensor", "problem"),
@@ -1808,6 +1847,7 @@ class MovaGlassCard extends HTMLElement {
   }
 
   set hass(h) {
+    if (this._root && this._hass?.user?.id !== h?.user?.id) this._stopVideo();
     this._hass = h;
     if (!this._cfg) return;
     const master = x50Master(h, this._e.vac);
@@ -1817,7 +1857,7 @@ class MovaGlassCard extends HTMLElement {
       if (this._root) this._full();
     }
     if (!this._root) return;
-    if (this._cfg.room_photo) refreshRoom(this);
+    refreshRoom(this);
     const used = Object.values(this._e).map((k) => h && h.states && h.states[k]);
     const dark = !!(h && h.themes && h.themes.darkMode);
     if (this._used && used.every((s, i) => s === this._used[i]) && dark === this._dark) return; // nothing this card shows changed
@@ -2222,6 +2262,7 @@ class MovaGlassCard extends HTMLElement {
       case "unvideo": this._stopVideo(); break;
       case "sound": this._sound(!this._listening); break;
       case "photo": this._photo(); break;
+      case "bgshot": this._roomShot(); break;
       case "dstop": this._joyEnd(true); break;
       case "run": this.call("run:" + b.dataset.id, "vacuum", "send_command", { command: "start_shortcut", params: { id: +b.dataset.id } }, vac); break;
       default: if (/^sk/.test(b.dataset.act)) this._skClick(b.dataset.act, b);
@@ -2619,10 +2660,12 @@ class MovaGlassCard extends HTMLElement {
     if (customElements.get("ha-camera-stream")) { el = document.createElement("ha-camera-stream"); el.hass = this._hass; el.stateObj = so; el.muted = true; el.controls = false; }
     else { el = document.createElement("img"); el.alt = "Live video"; el.src = so.attributes && so.attributes.entity_picture || ""; }
     box.appendChild(el);
+    const label = /^de\b/i.test(this._hass?.language) ? "Livebild als Hintergrund" : "Use frame as background";
     box.insertAdjacentHTML("beforeend", `<div class="lg live"><i></i>Live</div><button class="lg round camx" data-act="unvideo" aria-label="Stop live video">${svg("close")}</button>
 <button class="lg round cbtn s" data-act="sound" aria-label="Robot sound" aria-pressed="false">${svg("mute")}</button>
 <button class="lg round cbtn m" aria-label="Talk through the robot" aria-pressed="false">${svg("mic")}</button>
 <button class="lg round cbtn p" data-act="photo" aria-label="Take a photo">${svg("photo")}</button>
+<button class="lg round cbtn bgshot" data-act="bgshot" aria-label="${label}" title="${label}">${svg("bgshot")}</button>
 <div class="lg camn" role="status"></div>`);
     this.$(".poster").style.display = "none";
     // tap to start, tap to send: on iPhone a hold was cancelled by the microphone prompt and by the mic's start-up
@@ -2630,6 +2673,7 @@ class MovaGlassCard extends HTMLElement {
   }
   _stopVideo() {
     if (!this._root) return;
+    this._shot?.close();
     const box = this.$(".stream"); if (!box.firstChild) return;
     this._talkUp(false); clearTimeout(this._noteT); clearTimeout(this._soundT);
     if (this._listening) { this._listening = false; this._rest("mova_listen", { on: false }); } // the robot's microphone never stays on
@@ -2970,18 +3014,116 @@ class MovaGlassCard extends HTMLElement {
     const r = audio ? await this._rest("mova_talk", { audio, mime: blob.type }) : { ok: false, status: -1, body: {} };
     this._note(r.ok ? "Played on the robot" : this._why(r, "The robot did not play it"), 4000);
   }
+  // Freeze pixels before opening the dialog. The live player keeps running.
+  _frame() {
+    const de = /^de\b/i.test(this._hass?.language);
+    const v = this._pic();
+    const w = v?.videoWidth || v?.naturalWidth || v?.width, h = v?.videoHeight || v?.naturalHeight || v?.height;
+    if (!w || !h || (v.tagName === "VIDEO" && v.readyState < 2)) {
+      this._note(de ? "Noch kein Bild" : "No picture yet"); return;
+    }
+    const cv = document.createElement("canvas"), c = cv.getContext("2d");
+    cv.width = w; cv.height = h; c.drawImage(v, 0, 0, w, h);
+    const sample = document.createElement("canvas"), s = sample.getContext("2d");
+    sample.width = 32; sample.height = 18; s.drawImage(cv, 0, 0, 32, 18);
+    const px = s.getImageData(0, 0, 32, 18).data;
+    for (let i = 0; i < px.length; i += 4) if (Math.max(px[i], px[i + 1], px[i + 2]) >= 16) return cv;
+    this._note(de ? "Schwarzes Bild verworfen" : "Black frame discarded", 5000);
+  }
+
+  _roomShot() {
+    if (this._shot) return;
+    const de = /^de\b/i.test(this._hass?.language), t = (en, german) => de ? german : en;
+    const key = roomKey(this._hass, this._e.vac);
+    if (!key) { this._note(t("No user or robot", "Benutzer oder Roboter fehlt")); return; }
+    let frame;
+    try { frame = this._frame(); }
+    catch { this._note(t("Cannot read this stream", "Stream nicht lesbar")); return; }
+    if (!frame) return;
+    const mode = roomMode(this._cfg), choose = mode === "drive";
+    const dialog = document.createElement("dialog");
+    dialog.className = "room-shot";
+    dialog.setAttribute("aria-labelledby", "room-shot-title");
+    const away = t("Only when away", "Nur unterwegs"), always = t("Always", "Immer");
+    dialog.innerHTML = `<h2 id="room-shot-title">${t("Use frame as background", "Livebild als Hintergrund")}</h2>
+      <canvas tabindex="0" aria-label="${t("Crop, use arrow keys to pan", "Ausschnitt mit Pfeiltasten verschieben")}"></canvas>
+      <p>${t("Zoom in, then drag to reframe.", "Zum Verschieben erst zoomen, dann das Bild ziehen.")}</p>
+      <label><span>Zoom</span><input type="range" min="1" max="3" step=".05" value="1"></label>
+      <label><span>${t("Lift shadows", "Tiefen aufhellen")}</span><input type="range" min="0" max="100" value="0"></label>
+      ${choose ? `<label><span>${t("Show", "Anzeigen")}</span><select><option value="away">${away}</option><option value="always">${always}</option></select></label>`
+        : `<p>${t("Editor setting", "Einstellung im Editor")} · ${mode === "always" ? always : mode === "away" ? away : t("Off. Select Drive in the editor to display this photo.", "Aus. Zur Anzeige im Editor „Drive“ wählen.")}</p>`}
+      <p>${t("Replaces the room photo for this robot and user in this browser only.", "Ersetzt das lokale Raumfoto für diesen Roboter und Benutzer nur in diesem Browser.")}</p>
+      <p role="status"></p><footer><button type="button">${t("Cancel", "Abbrechen")}</button>
+      <button type="button">${mode === "off" ? t("Save locally", "Lokal speichern") : t("Apply", "Übernehmen")}</button></footer>`;
+    const view = dialog.querySelector("canvas"), [zoom, lift] = dialog.querySelectorAll("input");
+    const [cancel, save] = dialog.querySelectorAll("button"), select = dialog.querySelector("select");
+    if (select && this._driveMode === "always") select.value = "always";
+    const w = frame.width, h = frame.height;
+    let x = .5, y = .5, drag;
+    const render = (out = view) => {
+      const z = +zoom.value, half = .5 / z;
+      x = Math.max(half, Math.min(1 - half, x)); y = Math.max(half, Math.min(1 - half, y));
+      out.width = Math.min(out === view ? 800 : w, Math.round(w / z));
+      out.height = Math.max(1, Math.round(out.width * h / w));
+      const ctx = out.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(frame, (x - half) * w, (y - half) * h, w / z, h / z, 0, 0, out.width, out.height);
+      if (+lift.value) {
+        const image = ctx.getImageData(0, 0, out.width, out.height), pixels = image.data;
+        const lut = Uint8ClampedArray.from({ length: 256 }, (_, i) => 255 * (i / 255) ** (1 - +lift.value * .005));
+        for (let i = 0; i < pixels.length; i += 4) for (let k = i; k < i + 3; k++) pixels[k] = lut[pixels[k]];
+        ctx.putImageData(image, 0, 0);
+      }
+    };
+    zoom.oninput = lift.oninput = () => render();
+    view.onpointerdown = (ev) => {
+      view.setPointerCapture(ev.pointerId);
+      drag = { id: ev.pointerId, x, y, left: ev.clientX, top: ev.clientY };
+    };
+    view.onlostpointercapture = () => { drag = null; };
+    view.onpointermove = (ev) => {
+      if (drag?.id !== ev.pointerId) return;
+      x = drag.x - (ev.clientX - drag.left) / view.clientWidth / zoom.value;
+      y = drag.y - (ev.clientY - drag.top) / view.clientHeight / zoom.value;
+      render();
+    };
+    view.onkeydown = (ev) => {
+      const delta = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[ev.key];
+      if (!delta) return;
+      ev.preventDefault(); x += delta[0] * .025; y += delta[1] * .025; render();
+    };
+    dialog.onclose = () => { dialog.remove(); if (this._shot === dialog) this._shot = null; };
+    cancel.onclick = () => dialog.close();
+    dialog.oncancel = (e) => { if (save.disabled) e.preventDefault(); };
+    save.onclick = async () => {
+      if (save.disabled) return;
+      save.disabled = cancel.disabled = true;
+      const show = select?.value || (mode === "always" ? "always" : "away");
+      try {
+        const out = document.createElement("canvas"); render(out);
+        const file = await new Promise((resolve) => out.toBlob(resolve, "image/jpeg", .93));
+        if (!dialog.open || key !== roomKey(this._hass, this._e.vac)) return;
+        if (!file) throw Error();
+        await roomFile(key, { file, show });
+        roomChanges.dispatchEvent(new CustomEvent("change", { detail: key }));
+        if (dialog.open) { dialog.close(); this._note(t("Room photo saved", "Raumfoto gespeichert")); }
+      } catch {
+        dialog.querySelector("[role=status]").textContent = t("Could not save in this browser.", "Lokales Speichern fehlgeschlagen.");
+        save.disabled = cancel.disabled = false;
+      }
+    };
+    render();
+    this._shot = dialog;
+    this._root.append(dialog);
+    dialog.showModal();
+  }
+
   // a frame of the playing video, as the vendor app does. Everything up to share() runs inside the tap: iOS opens
   // the share sheet (Save Image) only from the tap itself. Never camera.snapshot: it opens a second pull, and
   // the robot answers one at a time.
   _photo() {
     try {
-      const v = this._pic(), w = v && (v.videoWidth || v.naturalWidth || v.width), h = v && (v.videoHeight || v.naturalHeight || v.height);
-      if (!w || !h) { this._note("No picture yet"); return; }
-      const draw = (cw, ch) => { const cv = document.createElement("canvas"); cv.width = cw; cv.height = ch; const g = cv.getContext("2d"); g.drawImage(v, 0, 0, cw, ch); return [cv, g]; };
-      const px = draw(32, 18)[1].getImageData(0, 0, 32, 18).data; // iOS Safari can hand a black frame from its own HLS player
-      let dark = true; for (let i = 0; i < px.length && dark; i += 4) dark = px[i] < 16 && px[i + 1] < 16 && px[i + 2] < 16;
-      if (dark) { this._note("The picture came out black: not saved", 5000); return; }
-      const url = draw(w, h)[0].toDataURL("image/jpeg", 0.92), bin = atob(url.split(",")[1]), bytes = new Uint8Array(bin.length);
+      const frame = this._frame(); if (!frame) return;
+      const url = frame.toDataURL("image/jpeg", 0.92), bin = atob(url.split(",")[1]), bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       const d = new Date(), p = (n) => String(n).padStart(2, "0");
       const name = `mova-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.jpg`;
