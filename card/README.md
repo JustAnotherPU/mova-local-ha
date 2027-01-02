@@ -9,12 +9,12 @@ For a simpler card on one screen, built around a drawing of the dock, see [dock-
 ## Install
 
 1. Copy this `card/` folder to `/config/www/mova-glass/`. The card loads `station.png` from the folder it is served from, so keep the two files together.
-2. Settings > Dashboards > three-dot menu > Resources > Add resource: URL `/local/mova-glass/mova-glass-card.js?v=0.1.35-scene1`, type JavaScript module. Change `?v=` when you update the file, so browsers fetch the new one.
+2. Settings > Dashboards > three-dot menu > Resources > Add resource: URL `/local/mova-glass/mova-glass-card.js?v=0.1.35-scene2`, type JavaScript module. Change `?v=` when you update the file, so browsers fetch the new one.
 3. In the dashboard editor, choose **Add card → MOVA Glass Card**. Check the suggested vacuum and optionally select a live camera. Choose a floor, lighting and station placement in the visual editor. Save the card.
 
 The editor uses Home Assistant's own form controls. On older frontends that load the form on demand, the basic form uses the prefix directly. Opening the editor again after Home Assistant loads the form enables the full picker. Advanced YAML settings, including manual plans, remain available. Automatic map loading needs the map package described below.
 
-The browser console shows `MOVA-GLASS-CARD 0.1.35-scene1` when it loaded.
+The browser console shows `MOVA-GLASS-CARD 0.1.35-scene2` when it loaded.
 
 Optional parts of the Drive tab:
 

@@ -1,5 +1,5 @@
 // mova-glass-card: Home Assistant card for the MOVA V50 Ultra (mova-local add-on). One file, no dependency.
-const VERSION = "0.1.35-scene1";
+const VERSION = "0.1.35-scene2";
 
 const STYLE = `
 :host{display:block;height:100%}
@@ -1955,7 +1955,9 @@ function sceneControls(editor) {
       const fields = box.querySelectorAll("button,input,select");
       fields.forEach(el => { el.disabled = true; });
       try { await work(); }
-      catch { if (current()) status.textContent = failure; }
+      catch (err) {
+        if (current()) status.textContent = typeof failure === "function" ? failure(err) : failure;
+      }
       finally {
         if (current()) { busy = false; fields.forEach(el => { el.disabled = false; }); reset(); }
       }
@@ -1989,7 +1991,19 @@ function sceneControls(editor) {
         if (!current()) return;
         const jpeg = await roomJPEG(image);
         if (current()) { preview(jpeg); status.textContent = t("Preview only. Check for an empty floor.", "Vorschau. Prüfe, ob der Boden frei ist."); }
-      }, t("Generating…", "Wird erzeugt…"), t("Generation failed. Check HA Media and the image task.", "Erzeugen fehlgeschlagen. HA-Medien und Bilddienst prüfen."));
+      }, t("Generating…", "Wird erzeugt…"), (err) => {
+        // Match HA's provider errors without exposing raw messages or signed media URLs.
+        const message = err?.message || "";
+        if (message === "Insufficient funds for OpenAI" || err?.code === "credit_balance_exhausted") {
+          return t("No OpenAI API credits. Check billing for the organization that owns the HA API key.",
+            "Kein OpenAI-API-Guthaben. Prüfe die Abrechnung der Organisation, zu der der HA-API-Schlüssel gehört.");
+        }
+        if (message === "Rate limited or insufficient funds" || err?.code === "insufficient_quota") {
+          return t("OpenAI request limit or credit limit reached. Check API usage and billing.",
+            "OpenAI-Anfragelimit erreicht oder Guthaben erschöpft. Prüfe API-Nutzung und Abrechnung.");
+        }
+        return t("Generation failed. Check HA Media and the image task.", "Erzeugen fehlgeschlagen. HA-Medien und Bilddienst prüfen.");
+      });
     };
     const restore = () => { preview(existing?.jpeg, existing?.floor); status.textContent = ""; };
     q(".discard").onclick = restore;
