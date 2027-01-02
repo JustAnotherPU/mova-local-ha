@@ -1,5 +1,5 @@
 // mova-glass-card: Home Assistant card for the MOVA V50 Ultra (mova-local add-on). One file, no dependency.
-const VERSION = "0.1.35-editor2";
+const VERSION = "0.1.35-editor3";
 
 const STYLE = `
 :host{display:block;height:100%}
@@ -1594,7 +1594,8 @@ function glassDefaults(hass, unused = []) {
 function glassForm(language, picker) {
   const de = /^de\b/i.test(language), t = (en, german) => de ? german : en;
   const labels = {
-    room_photo: t("Local room photo", "Lokales Raumfoto"),
+    room_photo: t("Room photo", "Raumfoto"),
+    room_photo_storage: t("Photo storage", "Fotospeicher"),
     station_profile: t("Station model", "Stationsmodell"), water_supply: t("Water supply", "Wasserversorgung"),
     station_placement: t("Station placement", "Position der Station"),
     robot: t("Robot", "Roboter"), camera_entity: t("Live camera", "Live-Kamera"),
@@ -1604,7 +1605,8 @@ function glassForm(language, picker) {
     floor_name: t("Floor name", "Etagenname"),
   };
   const hints = {
-    room_photo: t("Drive shows a photo only after you apply a frame in the live view.", "Drive zeigt erst ein Bild, wenn du es im Livebild übernimmst."),
+    room_photo: t("Drive follows the saved photo setting. Import a file below or capture one in Drive.", "Drive übernimmt die Anzeige des Fotos. Datei unten auswählen oder in Drive aufnehmen."),
+    room_photo_storage: t("HA syncs devices signed into the same account.", "HA synchronisiert Geräte mit demselben Konto."),
     station_profile: t("Custom image paths below take priority.", "Eigene Bildpfade unten haben Vorrang."),
     water_supply: t("Auto hides the two water tanks for the X50 Master.", "Automatik blendet beim X50 Master beide Wassertanks aus."),
     camera_entity: t("Leave empty to use the robot’s _realtime camera.", "Leer lassen für die _realtime-Kamera des Roboters."),
@@ -1631,7 +1633,8 @@ function glassForm(language, picker) {
       ]),
       choice("theme", [["auto", "Follow Home Assistant", "Wie Home Assistant"], ["day", "Day", "Tag"], ["evening", "Evening", "Abend"]]),
       choice("station_placement", [["auto", "Automatic", "Automatisch"], ["classic", "Classic", "Klassisch"], ["wall", "Against the wall", "An der Wand"]]),
-      ...(picker ? [choice("room_photo", [["drive", "Drive", "Drive"], ["off", "Off", "Aus"], ["away", "Only when away", "Nur unterwegs"], ["always", "Always", "Immer"]])] : []),
+      choice("room_photo", [["drive", "Drive", "Drive"], ["off", "Off", "Aus"], ["away", "Only when away", "Nur unterwegs"], ["always", "Always", "Immer"]]),
+      choice("room_photo_storage", [["ha", "Home Assistant", "Home Assistant"], ["local", "This browser only", "Nur dieser Browser"]]),
       group(t("Station and water", "Station und Wasser"), [
         choice("station_profile", [["auto", "Automatic", "Automatisch"], ["v50", "MOVA V50", "MOVA V50"], ["x50_master", "Dreame X50 Master", "Dreame X50 Master"]]),
         choice("water_supply", [["auto", "Automatic", "Automatisch"], ["plumbed", "Plumbed in", "Festwasseranschluss"], ["tanks", "Water tanks", "Wassertanks"]]),
@@ -1644,9 +1647,7 @@ function glassForm(language, picker) {
   };
 }
 
-// An indoor photo stays in this browser. Only the display mode goes into Lovelace.
-// There is one slot per HA user and vacuum. The dashboard can use its usual scene
-// on other devices or if browser storage is disabled.
+// Legacy IndexedDB records and explicit browser-only storage.
 function roomKey(hass, vacuum) {
   return hass?.user?.id && vacuum ? JSON.stringify([hass.user.id, vacuum]) : null;
 }
@@ -1670,84 +1671,214 @@ function roomFile(key, value) {
 }
 const roomChanges = new EventTarget();
 
-function roomControls(editor) {
-  const box = document.createElement("details");
-  box.innerHTML = `<style>
-    details{margin-top:20px;color:var(--primary-text-color);font-size:14px}
-    summary{cursor:pointer;font-weight:500;padding:12px 0}
-    p{color:var(--secondary-text-color);line-height:1.45;margin:4px 0 12px}
-    button{color:var(--primary-color);background:none;border:1px solid var(--divider-color,#aaa);border-radius:18px;padding:8px 14px;cursor:pointer;font:inherit;margin:0 6px 6px 0}
-    output{display:block;margin-top:8px}
-    </style><summary></summary><p></p><input hidden type="file" accept="image/png,image/jpeg,image/webp"><button type="button"></button><button type="button"></button><output aria-live="polite"></output>`;
-  const input = box.querySelector("input"), [pick, clear] = box.querySelectorAll("button"), out = box.querySelector("output");
-  pick.onclick = () => input.click();
-  const change = async (file) => {
-    const key = roomKey(editor._form.hass, editor._data.robot);
-    if (!key || file === undefined) return;
-    try {
-      if (file) {
-        if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw Error();
-        const bitmap = await createImageBitmap(file);
-        bitmap.close();
-      }
-      await roomFile(key, file);
-      roomChanges.dispatchEvent(new CustomEvent("change", { detail: key }));
-      out.textContent = file ? box._saved : box._removed;
-    } catch { out.textContent = box._failed; }
-    finally { input.value = ""; }
-  };
-  input.onchange = () => change(input.files[0]);
-  clear.onclick = () => change(null);
-  box.translateLabels = (de) => {
-    box.querySelector("summary").textContent = de ? "Lokales Raumfoto" : "Local room photo";
-    box.querySelector("p").textContent = de
-      ? "Foto aus der Fahransicht oder vom Handy. Speichert oder löscht sofort ein Bild pro Roboter und HA-Nutzer in diesem Browser, auch wenn du den Editor abbrichst. Für Datei-Import oben „Immer“ oder „Nur unterwegs“ wählen."
-      : "Use a Drive snapshot or phone picture. Saves or removes one image per robot and HA user in this browser immediately, even if you cancel editing. For imported files, select Always or Only when away above.";
-    pick.textContent = de ? "Foto auswählen" : "Choose photo";
-    clear.textContent = de ? "Lokal entfernen" : "Remove locally";
-    box._saved = de ? "Foto lokal gespeichert." : "Photo saved locally.";
-    box._removed = de ? "Foto entfernt." : "Photo removed.";
-    box._failed = de ? "Bild oder Browserspeicher nicht verfügbar." : "Image or browser storage unavailable.";
-  };
-  return box;
+// One bounded JPEG per robot in the signed-in user's HA frontend store.
+// No image in the dashboard config or public /local directory.
+function roomStore(hass, config) {
+  return config?.room_photo_storage === "local" || (!config?.room_photo_storage && !hass?.callWS) ? "local" : "ha";
+}
+function roomSlot(vacuum) { return "mova_glass.photo." + vacuum; }
+function roomMode(config) { return config?.room_photo === false ? "off" : config?.room_photo || "drive"; }
+function roomShow(record) { return record?.show === "away" ? "away" : "always"; }
+function roomSource(record) {
+  if (record instanceof Blob) return URL.createObjectURL(record);
+  if (record?.file instanceof Blob) return URL.createObjectURL(record.file);
+  return typeof record?.jpeg === "string" && record.jpeg.startsWith("data:image/jpeg;base64,") ? record.jpeg : "";
+}
+async function roomJPEG(file) {
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw Error();
+  const bitmap = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement("canvas");
+    let scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    for (const quality of [.91, .84, .78, .72, .68, .64]) {
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const jpeg = canvas.toDataURL("image/jpeg", quality);
+      if (jpeg.startsWith("data:image/jpeg;base64,") && jpeg.length <= 204800) return jpeg;
+      scale *= .84;
+    }
+    throw Error();
+  } finally { bitmap.close(); }
 }
 
-function roomMode(config) {
-  return config?.room_photo === false ? "off" : config?.room_photo || "drive";
+async function saveRoom(hass, vacuum, storage, file, show, current) {
+  const key = roomKey(hass, vacuum);
+  if (!key || !current()) throw Error();
+  if (storage === "ha") {
+    const value = file ? { jpeg: await roomJPEG(file), show } : { removed: true };
+    if (!current()) throw Error();
+    await hass.callWS({ type: "frontend/set_user_data", key: roomSlot(vacuum), value });
+  } else {
+    if (file) {
+      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw Error();
+      (await createImageBitmap(file)).close();
+    }
+    if (!current()) throw Error();
+    await roomFile(key, file ? { file, show } : null);
+  }
+  roomChanges.dispatchEvent(new CustomEvent("change", { detail: { key, storage } }));
+}
+function watchRoom(hass, vacuum, notify) {
+  const key = roomSlot(vacuum);
+  let stop, closed = false;
+  const receive = ({ value }) => { if (!closed) notify(value); };
+  const fetch = () => hass.callWS({ type: "frontend/get_user_data", key }).then(receive);
+  (async () => {
+    try {
+      if (hass.connection?.subscribeMessage) {
+        try {
+          stop = await hass.connection.subscribeMessage(receive, { type: "frontend/subscribe_user_data", key });
+          if (closed) stop();
+          return;
+        } catch { /* Older HA versions can still read on load. */ }
+      }
+      if (!closed) await fetch();
+    } catch { if (!closed) notify(undefined); }
+  })();
+  return () => { closed = true; stop?.(); };
 }
 
 function refreshRoom(card, force = false) {
-  const mode = roomMode(card._cfg);
-  const key = card.isConnected && (mode === "drive" || mode === "always" || mode === "away") ? roomKey(card._hass, card._e?.vac) : null;
-  const screen = card.$(".screen");
-  if (key === card._roomKey && !force) {
-    if (mode === card._photoMode) return;
-    if (card._roomUrl && (mode !== "drive" || card._driveMode)) {
-      card._photoMode = mode;
-      screen.classList.toggle("photo-away", (mode === "drive" ? card._driveMode : mode) === "away");
-      return;
-    }
+  const mode = roomMode(card._cfg), hass = card._hass, vacuum = card._e?.vac;
+  const storage = roomStore(hass, card._cfg);
+  const key = card.isConnected && ["drive", "always", "away"].includes(mode) ? roomKey(hass, vacuum) : null;
+  const screen = card.$(".screen"), img = card.$(".room-photo");
+  const style = () => screen.classList.toggle("photo-away", (card._photoMode === "drive" ? card._driveMode : card._photoMode) === "away");
+  const legacy = !card._cfg?.room_photo_storage;
+  if (!force && key === card._roomKey && storage === card._roomStore && legacy === card._roomLegacy &&
+      card._roomConnection === hass?.connection) {
+    if (card._photoMode !== mode) { card._photoMode = mode; style(); }
+    return;
   }
   card._photoMode = mode;
-  card._driveMode = null;
+  card._unwatchRoom?.();
+  card._unwatchRoom = null;
+  card._roomStore = storage;
+  card._roomLegacy = legacy;
   card._roomKey = key;
-  const request = card._roomRequest = {};
-  screen.classList.remove("with-photo");
-  const img = card.$(".room-photo");
-  img.onload = null;
-  if (card._roomUrl) { URL.revokeObjectURL(card._roomUrl); card._roomUrl = null; }
-  img.removeAttribute("src");
-  if (!key) return;
-  roomFile(key).then((record) => {
-    if (!record || request !== card._roomRequest) return;
-    const file = record instanceof Blob ? record : record.file;
-    card._driveMode = record.show;
-    const show = mode === "drive" ? record.show : mode;
-    if (show !== "always" && show !== "away") return;
-    screen.classList.toggle("photo-away", show === "away");
-    img.onload = () => { if (request === card._roomRequest) screen.classList.add("with-photo"); };
-    img.src = card._roomUrl = URL.createObjectURL(file);
-  }).catch(() => {}); // private browsing or storage denied: retain the rendered room
+  card._roomConnection = hass?.connection;
+  const set = (record) => {
+    screen.classList.remove("with-photo");
+    img.onload = null;
+    if (card._roomUrl?.startsWith("blob:")) URL.revokeObjectURL(card._roomUrl);
+    img.removeAttribute("src");
+    card._roomUrl = roomSource(record);
+    card._driveMode = record ? roomShow(record) : null;
+    style();
+    if (!card._roomUrl) return;
+    img.onload = () => screen.classList.add("with-photo");
+    img.src = card._roomUrl;
+  };
+  set(null);
+  if (!key) { card._roomRequest = null; return; }
+  const receive = (record) => {
+    const request = card._roomRequest = {};
+    if (record == null && (storage === "local" || legacy)) {
+      roomFile(key).then((local) => { if (card._roomRequest === request) set(local); }).catch(() => {});
+    } else set(record);
+  };
+  if (storage === "local") receive(null);
+  else card._unwatchRoom = watchRoom(hass, vacuum, receive);
+}
+
+function roomControls(editor) {
+  const box = document.createElement("details");
+  box.innerHTML = `<style>
+    details{margin-top:16px;color:var(--primary-text-color);font-size:14px}
+    summary{cursor:pointer;font-weight:500;padding:12px 0}
+    p{color:var(--secondary-text-color);line-height:1.45;margin:4px 0 12px}
+    img{max-width:100%;max-height:160px;border-radius:12px;margin:0 0 12px;display:block}
+    [hidden]{display:none}
+    button{color:var(--primary-color);background:none;border:1px solid var(--divider-color,#aaa);border-radius:18px;padding:8px 14px;cursor:pointer;font:inherit;margin:0 6px 6px 0}
+    output{display:block;margin-top:8px}
+    </style><summary></summary><p></p><img hidden alt=""><input hidden type="file" accept="image/png,image/jpeg,image/webp">
+    <button type="button"></button><button type="button" hidden></button><button type="button" hidden></button><output aria-live="polite"></output>`;
+  const input = box.querySelector("input"), preview = box.querySelector("img"), out = box.querySelector("output");
+  const [pick, copy, clear] = box.querySelectorAll("button");
+  let de, active, local, saved, src, reading, removed, busy = false;
+  const t = (en, german) => de ? german : en;
+  const context = () => {
+    const hass = editor._form.hass, vacuum = editor._data?.robot, key = roomKey(hass, vacuum);
+    return key ? { hass, vacuum, key, storage: roomStore(hass, editor._config) } : null;
+  };
+  const display = (record) => {
+    if (src?.startsWith("blob:")) URL.revokeObjectURL(src);
+    src = roomSource(record);
+    preview.hidden = !src;
+    if (src) preview.src = src;
+    else preview.removeAttribute("src");
+  };
+  const render = () => {
+    const ha = active?.storage === "ha";
+    pick.textContent = t("Choose photo", "Foto auswählen");
+    copy.textContent = saved ? t("Replace HA photo with browser photo", "HA-Foto durch Browserfoto ersetzen") : t("Copy browser photo to Home Assistant", "Browserfoto in Home Assistant übernehmen");
+    clear.textContent = ha ? t("Remove from HA", "Aus HA entfernen") : t("Remove locally", "Lokal entfernen");
+    copy.hidden = !local || !active?.hass.callWS;
+    clear.hidden = !(ha ? saved : local);
+    box.querySelector("p").textContent = ha
+      ? t("Updates the photo immediately on all devices using your HA account. Save the dashboard for display settings.", "Ändert das Foto sofort auf allen Geräten mit deinem HA-Konto. Die Anzeigeeinstellungen übernimmst du mit Speichern.")
+      : t("New files stay in this browser. You can copy a browser photo to your HA account.", "Neue Dateien bleiben in diesem Browser. Du kannst dein Browserfoto in dein HA-Konto kopieren.");
+    for (const b of [pick, copy, clear]) b.disabled = busy || !active;
+    display(ha ? saved || (editor._config?.room_photo_storage || removed ? null : local) : local);
+  };
+  const reload = async (force = false) => {
+    const ctx = context();
+    if (!force && ctx?.key === active?.key && ctx?.storage === active?.storage) return;
+    reading = {};
+    const token = reading;
+    active = ctx; local = saved = null; removed = false; out.textContent = "";
+    render();
+    if (!ctx || !box.open) return;
+    const [browser, remote] = await Promise.allSettled([
+      roomFile(ctx.key), ctx.storage === "ha" ? ctx.hass.callWS({ type: "frontend/get_user_data", key: roomSlot(ctx.vacuum) }) : null,
+    ]);
+    if (reading !== token) return;
+    local = browser.value;
+    const record = remote.value?.value;
+    saved = record?.jpeg ? record : null;
+    removed = record?.removed;
+    render();
+    if (remote.status === "rejected") out.textContent = t("Could not load the HA photo.", "HA-Foto konnte nicht geladen werden.");
+    else if (!saved && local && ctx.storage === "ha") out.textContent = t("Browser photo available. Copy it to sync devices.", "Browserfoto vorhanden. Zum Synchronisieren in Home Assistant übernehmen.");
+  };
+  const change = async (file, migrate = false) => {
+    const ctx = context();
+    if (!ctx || busy || file === undefined) return;
+    const storage = migrate ? "ha" : ctx.storage;
+    const current = () => editor.isConnected && ctx.key === context()?.key && ctx.storage === context()?.storage;
+    const mode = roomMode(editor._config);
+    const show = mode === "away" || (migrate && mode === "drive" && local?.show === "away") ? "away" : "always";
+    busy = true; reading = null; render();
+    out.textContent = t("Saving…", "Wird gespeichert…");
+    try {
+      await saveRoom(ctx.hass, ctx.vacuum, storage, file, show, current);
+      if (!current()) return;
+      const config = editor._config;
+      const changed = file && (config.room_photo_storage !== storage || config.room_photo !== show);
+      if (changed) editor._emit({ ...config, room_photo_storage: storage, room_photo: show });
+      await reload(true);
+      if (context()?.key !== ctx.key) return;
+      out.textContent = !file ? t("Photo removed.", "Foto entfernt.") :
+        (storage === "ha" ? t("Photo saved in Home Assistant.", "Foto in Home Assistant gespeichert.") : t("Photo saved locally.", "Foto lokal gespeichert.")) +
+        (changed ? t(" Save the dashboard settings.", " Bitte die Karteneinstellungen speichern.") : t(" No dashboard changes needed.", " Keine weitere Änderung am Dashboard nötig."));
+    } catch {
+      if (current()) out.textContent = storage === "ha" ? t("Could not save to HA. Check the image and connection.", "Speichern in HA fehlgeschlagen. Bild und Verbindung prüfen.") : t("Image or browser storage unavailable.", "Bild oder Browserspeicher nicht verfügbar.");
+    } finally { input.value = ""; busy = false; render(); }
+  };
+  pick.onclick = () => input.click();
+  input.onchange = () => change(input.files[0]);
+  copy.onclick = () => change(local?.file || local, true);
+  clear.onclick = () => change(null);
+  box.ontoggle = () => reload(true);
+  box.refresh = () => reload();
+  box.cleanup = () => { reading = null; active = local = saved = null; display(null); };
+  box.translateLabels = (german) => {
+    de = german;
+    box.querySelector("summary").textContent = t("Room photo · Import and preview", "Raumfoto · Import und Vorschau");
+    render();
+  };
+  return box;
 }
 
 class MovaGlassEditor extends HTMLElement {
@@ -1761,7 +1892,7 @@ class MovaGlassEditor extends HTMLElement {
       const values = ev.detail.value, prev = this._data, next = { ...this._config };
       // Only write changed fields. A styling change must never rebuild a manual
       // plan, discard overrides, or pin an automatically resolved camera.
-      for (const key of ["theme", "floor_style", "room_photo", "station_profile", "water_supply", "station_placement", "camera_entity", "station_image", "station_image_away", "height", "floor_name", "entity_prefix"]) {
+      for (const key of ["theme", "floor_style", "room_photo", "room_photo_storage", "station_profile", "water_supply", "station_placement", "camera_entity", "station_image", "station_image_away", "height", "floor_name", "entity_prefix"]) {
         if (values[key] === prev[key]) continue;
         if (values[key]) next[key] = values[key];
         else delete next[key];
@@ -1784,12 +1915,18 @@ class MovaGlassEditor extends HTMLElement {
         // A renamed vacuum may no longer share its sensor prefix.
         next.entities = { ...next.entities, "": robot };
       }
-      this.setConfig(next);
-      this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: next }, bubbles: true, composed: true }));
+      this._emit(next);
     });
   }
+  _emit(next) {
+    this.setConfig(next);
+    this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: next }, bubbles: true, composed: true }));
+  }
+  connectedCallback() { this._photos.refresh(); }
+  disconnectedCallback() { this._photos.cleanup(); }
   set hass(hass) {
     this._form.hass = hass;
+    this._photos.refresh();
     const language = hass?.language || document.documentElement.lang || "en";
     if (language === this._language) return;
     this._language = language;
@@ -1800,9 +1937,10 @@ class MovaGlassEditor extends HTMLElement {
     this._config = config;
     const p = config.entity_prefix || "mova_v50";
     this._data = { ...config, robot: config.entities?.[""] || `vacuum.${p}`, entity_prefix: p,
-      room_photo: roomMode(config), station_profile: config.station_profile || "auto", water_supply: config.water_supply || "auto",
+      room_photo: roomMode(config), room_photo_storage: config.room_photo_storage || "ha", station_profile: config.station_profile || "auto", water_supply: config.water_supply || "auto",
       station_placement: config.station_placement || "auto", theme: config.theme || "auto", floor_style: config.floor_style || "wood" };
     this._form.data = this._data;
+    this._photos.refresh();
   }
 }
 
@@ -1868,7 +2006,7 @@ class MovaGlassCard extends HTMLElement {
 
   connectedCallback() {
     if (!this._root) this._build();
-    this._onRoom = (ev) => { if (ev.detail === this._roomKey) refreshRoom(this, true); };
+    this._onRoom = (ev) => { if (ev.detail.key === this._roomKey && ev.detail.storage === this._roomStore) refreshRoom(this, true); };
     roomChanges.addEventListener("change", this._onRoom);
     this._ro = new ResizeObserver(() => { cancelAnimationFrame(this._raf); this._raf = requestAnimationFrame(() => this._full()); });
     this._ro.observe(this);
@@ -3040,6 +3178,7 @@ class MovaGlassCard extends HTMLElement {
     try { frame = this._frame(); }
     catch { this._note(t("Cannot read this stream", "Stream nicht lesbar")); return; }
     if (!frame) return;
+    const storage = roomStore(this._hass, this._cfg);
     const mode = roomMode(this._cfg), choose = mode === "drive";
     const dialog = document.createElement("dialog");
     dialog.className = "room-shot";
@@ -3052,9 +3191,11 @@ class MovaGlassCard extends HTMLElement {
       <label><span>${t("Lift shadows", "Tiefen aufhellen")}</span><input type="range" min="0" max="100" value="0"></label>
       ${choose ? `<label><span>${t("Show", "Anzeigen")}</span><select><option value="away">${away}</option><option value="always">${always}</option></select></label>`
         : `<p>${t("Editor setting", "Einstellung im Editor")} · ${mode === "always" ? always : mode === "away" ? away : t("Off. Select Drive in the editor to display this photo.", "Aus. Zur Anzeige im Editor „Drive“ wählen.")}</p>`}
-      <p>${t("Replaces the room photo for this robot and user in this browser only.", "Ersetzt das lokale Raumfoto für diesen Roboter und Benutzer nur in diesem Browser.")}</p>
+      <p>${storage === "ha"
+        ? t("Replaces this robot’s photo on all devices using your Home Assistant account.", "Ersetzt das Foto dieses Roboters auf allen Geräten mit deinem Home-Assistant-Konto.")
+        : t("Replaces the photo in this browser only.", "Ersetzt das Foto nur in diesem Browser.")}</p>
       <p role="status"></p><footer><button type="button">${t("Cancel", "Abbrechen")}</button>
-      <button type="button">${mode === "off" ? t("Save locally", "Lokal speichern") : t("Apply", "Übernehmen")}</button></footer>`;
+      <button type="button">${mode === "off" ? t("Save photo", "Foto speichern") : t("Apply", "Übernehmen")}</button></footer>`;
     const view = dialog.querySelector("canvas"), [zoom, lift] = dialog.querySelectorAll("input");
     const [cancel, save] = dialog.querySelectorAll("button"), select = dialog.querySelector("select");
     if (select && this._driveMode === "always") select.value = "always";
@@ -3103,11 +3244,11 @@ class MovaGlassCard extends HTMLElement {
         const file = await new Promise((resolve) => out.toBlob(resolve, "image/jpeg", .93));
         if (!dialog.open || key !== roomKey(this._hass, this._e.vac)) return;
         if (!file) throw Error();
-        await roomFile(key, { file, show });
-        roomChanges.dispatchEvent(new CustomEvent("change", { detail: key }));
+        await saveRoom(this._hass, this._e.vac, storage, file, show,
+          () => dialog.open && key === roomKey(this._hass, this._e.vac) && storage === roomStore(this._hass, this._cfg));
         if (dialog.open) { dialog.close(); this._note(t("Room photo saved", "Raumfoto gespeichert")); }
       } catch {
-        dialog.querySelector("[role=status]").textContent = t("Could not save in this browser.", "Lokales Speichern fehlgeschlagen.");
+        dialog.querySelector("[role=status]").textContent = storage === "ha" ? t("Could not save to HA.", "Speichern in HA fehlgeschlagen.") : t("Could not save in this browser.", "Lokales Speichern fehlgeschlagen.");
         save.disabled = cancel.disabled = false;
       }
     };
