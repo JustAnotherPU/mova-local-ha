@@ -9,12 +9,12 @@ For a simpler card on one screen, built around a drawing of the dock, see [dock-
 ## Install
 
 1. Copy this `card/` folder to `/config/www/mova-glass/`. The card loads `station.png` from the folder it is served from, so keep the two files together.
-2. Settings > Dashboards > three-dot menu > Resources > Add resource: URL `/local/mova-glass/mova-glass-card.js?v=0.1.35-editor3`, type JavaScript module. Change `?v=` when you update the file, so browsers fetch the new one.
+2. Settings > Dashboards > three-dot menu > Resources > Add resource: URL `/local/mova-glass/mova-glass-card.js?v=0.1.35-scene1`, type JavaScript module. Change `?v=` when you update the file, so browsers fetch the new one.
 3. In the dashboard editor, choose **Add card → MOVA Glass Card**. Check the suggested vacuum and optionally select a live camera. Choose a floor, lighting and station placement in the visual editor. Save the card.
 
 The editor uses Home Assistant's own form controls. On older frontends that load the form on demand, the basic form uses the prefix directly. Opening the editor again after Home Assistant loads the form enables the full picker. Advanced YAML settings, including manual plans, remain available. Automatic map loading needs the map package described below.
 
-The browser console shows `MOVA-GLASS-CARD 0.1.35-editor3` when it loaded.
+The browser console shows `MOVA-GLASS-CARD 0.1.35-scene1` when it loaded.
 
 Optional parts of the Drive tab:
 
@@ -103,6 +103,19 @@ The card looks for optional `x50-master-docked.png` and `x50-master-away.png` ne
 
 **From a file** — In the editor, choose **Room photo · Import and preview → Choose photo** for a JPEG, PNG or WebP. The editor shows a thumbnail and sets the display to **Always** unless **Only when away** is selected. Save the card when prompted. Photo replacements and deletions take effect immediately, even if you cancel editing. When display and storage settings are already saved, HA may keep **Save** disabled. Removing the active photo restores the rendered scene.
 
+## Optional scene with a dynamic station
+
+The **AI scene · Dynamic station** panel in the visual editor lets you put a live dock on an empty room background. The card switches between the existing docked and away artwork. Supply both station pictures for custom models. The default card and the regular photo modes work without an AI provider.
+
+1. Open the panel and select **Import finished background** for a JPEG, PNG or WebP of an empty room. This path does not call an AI service.
+2. Alternatively, as an HA administrator, select **Choose source photo** or **Use saved room photo** (including a frame previously saved in Drive). Review the source, choose an image task and style, confirm sending this photo, then choose **Generate preview**. Each attempt can incur charges. A generation failure leaves your saved scene unchanged.
+3. Check that the generated room is empty to avoid showing two docks. Move the dashed line to the bottom of the wall. The card uses this line to position the floor behind the station as the screen changes size.
+4. Choose **Apply scene** and save the card settings. The background and alignment are written immediately to their own slot in the selected **Photo storage**. Switching **Room photo** back to **Drive**, **Always**, **Only when away** or **Off** keeps the saved scene. **Delete saved scene** removes the active storage copy. Applying or deleting affects the stored scene even if you cancel editing the dashboard.
+
+Generation requires a writable HA Local Media directory named `local` and an [AI Task](https://www.home-assistant.io/integrations/ai_task/) entity supporting image generation and attachments. Configure the provider in Home Assistant. The card stores no provider credentials. Only the editor calls `ai_task.generate_image`, once per confirmed request.
+
+**Privacy** — Generation uploads a resized JPEG to HA Local Media and sends it through the selected task, even with browser-only photo storage. The provider may be external. Other HA users may have access to Media. The card requests deletion of its random `mova-scene-*.jpg` input after the task finishes, including on failure. Closing the page or losing connectivity may leave this file behind. HA keeps its own generated image in Media even if you discard the preview. Check Media separately to remove any retained files. Reopening the dashboard, changing devices and docking do not trigger generation.
+
 ## Floor behind the station
 
 Set `floor_style: terracotta` at the same level as `theme`. Choose one of these finishes.
@@ -134,7 +147,7 @@ All finishes use the existing day and evening lighting. Missing or unknown value
 | `station_profile` | `auto` | `auto`, `v50`, `x50_master` |
 | `water_supply` | `auto` | `auto`, `tanks`, `plumbed` |
 | `station_placement` | `auto` | `auto`, `classic` or `wall` |
-| `room_photo` | `drive` | `drive`, `off`, `away`, `always` |
+| `room_photo` | `drive` | `drive`, `off`, `away`, `always`, `scene` (empty room with live station artwork) |
 | `room_photo_storage` | `ha` | `ha` (current HA account) or `local` (this browser) |
 | `height` | | CSS height of the card, e.g. `800px` |
 
