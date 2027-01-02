@@ -1,5 +1,9 @@
 // mova-glass-card: Home Assistant card for the MOVA V50 Ultra (mova-local add-on). One file, no dependency.
-const VERSION = "0.1.35-scene4";
+const VERSION = "0.1.35-scene5";
+
+const BAY_STYLE = `.x50-bay{position:absolute;overflow:hidden;background:linear-gradient(to bottom,#030302,#100f0e 70%,#272220 95%,#100e0c);box-shadow:inset 0 0 12px #000}
+.x50-bay img:not([hidden]){display:block;position:absolute;left:-11.1%;top:-114%;width:122.2%;height:222%;max-width:none;max-height:none;filter:brightness(.91) sepia(.14);border-radius:0;margin:0}
+`;
 
 const STYLE = `
 :host{display:block;height:100%}
@@ -99,6 +103,25 @@ svg.g{width:20px;height:20px;flex:none;fill:currentColor}
 .screen.with-photo:is(.away,:not(.photo-away)) .room::after{content:"";position:absolute;inset:0;background:linear-gradient(#000b,transparent 36%,transparent 56%,#000a)}
 .screen.day.with-photo:is(.away,:not(.photo-away)) .room::after{background:linear-gradient(#fffe,transparent 36%,transparent 56%,#fffc)}
 .scene-backdrop .room{overflow:hidden}
+${BAY_STYLE}
+.scene-plane{position:absolute;inset:0;mask-composite:intersect}
+.screen:not(.x50-scene) .scene-plane{display:contents}
+.x50-scene .room{background:#211c18}
+.screen.x50-scene .room-photo{object-fit:fill}
+.x50-scene :is(.machine,.ground,.scene),.screen:not(.x50-scene.away) .x50-bay{display:none}
+.bay-light{position:absolute;pointer-events:none}
+.x50-led{display:none;position:absolute;top:-86%;right:1%;width:5%;height:2%;border-radius:50%;background:#c9ecff;box-shadow:0 0 5px 2px #228fff}
+.x50-scene[data-service] .x50-led{display:block;opacity:.7}
+.x50-scene[data-service=drying] .x50-led{box-shadow:0 0 5px 2px #ffae46;background:#ffedc5}
+@media (prefers-reduced-motion:no-preference){
+  .x50-scene[data-service] .x50-led{animation:bay-pulse 2.8s ease-in-out infinite alternate}
+  @keyframes bay-pulse{from{opacity:.12}to{opacity:.9}}
+}
+.screen.x50-scene.with-photo .room::after{background:linear-gradient(#000b,transparent 25%,transparent 73%,#000a)}
+.screen.x50-scene.day.with-photo .room::after{background:linear-gradient(#fffe,transparent 25%,transparent 73%,#fffc)}
+.screen.tall.x50-scene.with-photo .room::after{background:linear-gradient(90deg,#181613c9,transparent 65%)}
+.screen.tall.x50-scene.day.with-photo .room::after{background:linear-gradient(90deg,#fff9eeeb,transparent 65%)}
+
 .scene-backdrop .room-photo{max-width:none;max-height:none}
 .scene{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
 .first{position:absolute;inset:0 var(--sar,0px) 0 var(--sal,0px);z-index:1} /* the floor runs to the screen edge, the controls stay out of the iOS side insets (_full) */
@@ -1463,7 +1486,7 @@ const HTML = `
   <filter id="lensR" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feImage class="lm" data-band=".42" result="map" preserveAspectRatio="none" x="0" y="0" width="100%" height="100%"/><feDisplacementMap in="SourceGraphic" in2="map" scale="44" xChannelSelector="R" yChannelSelector="G"/></filter>
   <filter id="lensL" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feImage class="lm" data-band=".5" result="map" preserveAspectRatio="none" x="0" y="0" width="100%" height="100%"/><feDisplacementMap in="SourceGraphic" in2="map" scale="46" xChannelSelector="R" yChannelSelector="G"/></filter>
 </defs></svg>
-<div class="room"><canvas class="scene" aria-hidden="true"></canvas><img class="room-photo" alt=""></div>
+<div class="room"><canvas class="scene" aria-hidden="true"></canvas><div class="scene-plane"><img class="room-photo" alt=""><div class="x50-bay"><img alt="" hidden></div><div class="bay-light"><i class="x50-led"></i></div></div></div>
 <div class="first">
   <header class="state t" aria-live="polite">
     <div class="eyebrow"></div>
@@ -1698,7 +1721,7 @@ function roomSource(record) {
   if (record?.file instanceof Blob) return URL.createObjectURL(record.file);
   return typeof record?.jpeg === "string" && record.jpeg.startsWith("data:image/jpeg;base64,") ? record.jpeg : "";
 }
-async function roomJPEG(file) {
+async function roomJPEG(file, reference = false) {
   if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw Error();
   const bitmap = await createImageBitmap(file);
   try {
@@ -1707,7 +1730,12 @@ async function roomJPEG(file) {
     for (const quality of [.91, .84, .78, .72, .68, .64]) {
       canvas.width = Math.max(1, Math.round(bitmap.width * scale));
       canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-      canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const ctx = canvas.getContext("2d");
+      if (reference) {
+        ctx.fillStyle = "#ddd";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       const jpeg = canvas.toDataURL("image/jpeg", quality);
       if (jpeg.startsWith("data:image/jpeg;base64,") && jpeg.length <= 204800) return jpeg;
       scale *= .84;
@@ -1716,12 +1744,14 @@ async function roomJPEG(file) {
   } finally { bitmap.close(); }
 }
 
-async function saveRoom(hass, vacuum, storage, file, show, current, floor) {
-  const placement = floor == null ? {} : { floor };
+async function saveRoom(hass, vacuum, storage, file, show, current, floor, bay) {
+  const placement = validBay(bay) ? { bay } : floor == null ? {} : { floor };
   const key = roomKey(hass, vacuum);
   if (!key || !current()) throw Error();
   if (storage === "ha") {
-    const value = file ? { jpeg: await roomJPEG(file), show, ...placement } : { removed: true };
+    // A scene preview has already been normalised and capped by roomJPEG.
+    const jpeg = typeof file === "string" ? file : file && await roomJPEG(file);
+    const value = file ? { jpeg, show, ...placement } : { removed: true };
     if (!current()) throw Error();
     await hass.callWS({ type: "frontend/set_user_data", key: roomSlot(vacuum), value });
   } else {
@@ -1776,9 +1806,11 @@ function refreshRoom(card, force = false) {
   card._roomKey = key;
   card._roomConnection = hass?.connection;
   const set = (record) => {
-    screen.classList.remove("with-photo", "scene-backdrop");
+    screen.classList.remove("with-photo", "scene-backdrop", "x50-scene");
+    card.$(".scene-plane").removeAttribute("style");
+    card._sceneBay = scene && validBay(record?.bay) ? record.bay : null;
     img.removeAttribute("style");
-    card._sceneFloor = scene ? Math.max(.15, Math.min(.9, Number(record?.floor) || .6)) : null;
+    card._sceneFloor = scene && !card._sceneBay ? Math.max(.15, Math.min(.9, Number(record?.floor) || .6)) : null;
     img.onload = null;
     if (card._roomUrl?.startsWith("blob:")) URL.revokeObjectURL(card._roomUrl);
     img.removeAttribute("src");
@@ -1788,6 +1820,11 @@ function refreshRoom(card, force = false) {
     if (!card._roomUrl) return;
     img.onload = () => {
       screen.classList.add("with-photo");
+      if (card._sceneBay) {
+        screen.classList.add("x50-scene");
+        positionBay(card.$(".x50-bay"), card._sceneBay);
+        positionBay(card.$(".bay-light"), card._sceneBay);
+      }
       if (scene) { screen.classList.add("scene-backdrop"); card._full(); }
     };
     img.src = card._roomUrl;
@@ -1815,6 +1852,135 @@ function fitScene(img, W, H, feet, floor) {
     left: (W - height * ratio) * .38 + "px", top: seam - height * floor + "px" });
 }
 
+// The opening lives in image coordinates, independent of viewport and device.
+function validBay(box) {
+  return Array.isArray(box) && box.length === 4 && box.every(n => Number.isFinite(n) && n >= 0 && n <= 1)
+    && box[2] - box[0] >= .01 && box[3] - box[1] >= .01;
+}
+function positionBay(el, [l, t, r, b]) {
+  Object.assign(el.style, { left: l * 100 + "%", top: t * 100 + "%", width: (r - l) * 100 + "%", height: (b - t) * 100 + "%" });
+}
+function bayArtwork(el, cfg) {
+  const img = el.querySelector("img");
+  const url = cfg.station_image_away || X50_ART.away;
+  if (img.getAttribute("src") === url) return;
+  img.hidden = true;
+  img.onload = () => { img.hidden = false; };
+  img.src = url;
+}
+
+// Align the scene as one layer. Limit enlargement in portrait so the sides of
+// the dock stay visible. Fade uncovered edges into the room's matte.
+function fitBay(card, cx, cy, maxWidth, maxHeight) {
+  const plane = card.$(".scene-plane"), img = card.$(".room-photo");
+  const [l, t, r, b] = card._sceneBay;
+  const W = card.$(".screen").clientWidth, H = card._H, aspect = img.naturalWidth / img.naturalHeight;
+  const x = (l + r) / 2, y = t, bw = r - l, bh = b - t;
+  const limit = Math.min(maxWidth * .90 / bw, maxHeight * .48 * aspect / bh);
+  const w = Math.min(limit, Math.max(W, H * aspect, limit * .74)), h = w / aspect;
+  // Prefer covering the viewport when the dock can remain close to the target.
+  function offset(size, extent, target, tolerance) {
+    const cover = Math.min(0, Math.max(size - extent, target));
+    return extent >= size && Math.abs(cover - target) < tolerance ? cover : target;
+  }
+  const left = offset(W, w, cx - x * w, Math.min(W * .07, maxWidth * .31));
+  const top = offset(H, h, cy - y * h, Math.min(H * .105, maxHeight * .33, Math.max(0, H - cy - maxHeight / 2 - card.$(".dock").offsetHeight - 115)));
+  const fade = (space, edge) => space > 1 ? Math.max(0, Math.min(60, edge * .6)) + "px" : "0px";
+  Object.assign(plane.style, { width: w + "px", height: h + "px", left: left + "px", top: top + "px",
+    maskImage: `linear-gradient(to right,transparent,black ${fade(left, l*w)},black calc(100% - ${fade(W-left-w, (1-r)*w)}),transparent),
+      linear-gradient(to bottom,transparent,black ${fade(top, (t-bh)*h)},black calc(100% - ${fade(H-top-h, (1-b)*h)}),transparent)` });
+  return { centre: left + x * w, feet: top + b * h };
+}
+
+// Detect a long warm horizontal highlight with dark housing on both sides
+// vertically. A candidate is only a suggestion; always allow manual framing.
+function detectBay(img) {
+  const canvas = document.createElement("canvas");
+  const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+  const w = canvas.width = Math.round(img.naturalWidth * scale);
+  const h = canvas.height = Math.round(img.naturalHeight * scale);
+  if (w < 80 || h < 60) return null;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(img, 0, 0, w, h);
+  const pixels = ctx.getImageData(0, 0, w, h).data;
+  const light = (x, y) => {
+    const i = (y * w + x) * 4;
+    return pixels[i] * .3 + pixels[i + 1] * .6 + pixels[i + 2] * .1;
+  };
+  const gap = Math.max(4, Math.round(w * .008));
+  let best = null, score = 0;
+  for (let y = Math.max(gap, Math.ceil(.12 * h)); y < Math.min(h - gap, .91 * h); y++) {
+    let count = 0, lo = 0, hi = 0;
+    for (let x = 0; x <= w; x++) {
+      const i = (y * w + x) * 4;
+      if (x < w && pixels[i] > 100 && pixels[i] > pixels[i + 2] + 24 && pixels[i + 1] > pixels[i + 2] + 6
+          && light(x, y) > light(x, y - gap) + 31 && light(x, y) > light(x, y + gap) + 35) {
+        if (!count) lo = x;
+        hi = x;
+        count++;
+        continue;
+      }
+      if (!count || (x < w && x - hi <= gap * 4)) continue;
+      const span = hi - lo + 1, coverage = count / span;
+      count = 0;
+      if (span < w * .08 || span > w * .6 || coverage < .54 || y < .31 * span || y + .34 * span >= h) continue;
+      let dark = 0;
+      for (let j = 0; j < 40; j++) {
+        const col = lo + Math.floor(span * (.02 + j * .024));
+        for (const step of [-.21, -.12, -.05, .05, .14, .23]) {
+          if (light(col, y + Math.round(span * step)) < 85) dark++;
+        }
+      }
+      const edge = [Math.round(lo - .1 * span), Math.round(hi + .1 * span)].some(col =>
+        col >= 0 && col < w && [-.16, .11].some(step => light(col, y + Math.round(span * step)) > 60));
+      const rank = dark / 240 * coverage * Math.sqrt(span / w);
+      if (edge && dark > 210 && rank > score) {
+        score = rank;
+        best = [(lo + .04 * span) / w, (y + .024 * span) / h, (hi - .04 * span) / w, (y + .325 * span) / h];
+      }
+    }
+  }
+  return validBay(best) ? best : null;
+}
+
+// Drag the opening or one of its corners. Arrow keys move the focused handle.
+function bindBayFrame(frame, get, update) {
+  let drag;
+  const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
+  const change = ([l, t, r, b], corner, dx, dy) => {
+    if (!corner) {
+      dx = clamp(dx, -l, 1 - r);
+      dy = clamp(dy, -t, 1 - b);
+      update([l + dx, t + dy, r + dx, b + dy]);
+    } else {
+      if (corner[0] === "l") l = clamp(l + dx, 0, r - .02);
+      else r = clamp(r + dx, l + .02, 1);
+      if (corner[1] === "t") t = clamp(t + dy, 0, b - .02);
+      else b = clamp(b + dy, t + .02, 1);
+      update([l, t, r, b]);
+    }
+  };
+  frame.onpointerdown = e => {
+    if (drag || !get() || e.button !== 0) return;
+    frame.setPointerCapture(e.pointerId);
+    drag = { id: e.pointerId, corner: e.target.dataset.corner, box: get(), x: e.clientX, y: e.clientY };
+  };
+  frame.onlostpointercapture = () => { drag = null; };
+  frame.onpointermove = e => {
+    if (drag?.id !== e.pointerId || !get()) return;
+    const rect = frame.parentElement.getBoundingClientRect();
+    change(drag.box, drag.corner, (e.clientX - drag.x) / rect.width, (e.clientY - drag.y) / rect.height);
+  };
+  frame.onkeydown = e => {
+    const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!step || !get()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const speed = e.shiftKey ? .01 : .001;
+    change(get(), e.target.dataset.corner, step[0] * speed, step[1] * speed);
+  };
+}
+
 const SCENE_STYLES = {
   natural: ["Natural", "Natürlich", "Soft natural daylight, faithful colours and realistic finishes."],
   premium: ["Premium", "Premium", "Editorial interior photography, soft warm overhead light, tactile detail and delicate reflections."],
@@ -1830,39 +1996,56 @@ function sceneTasks(hass) {
 }
 function sceneSlot(vacuum) { return "scene:" + vacuum; }
 
-async function generateScene(hass, source, entity, style, current, onCleanupFailure) {
+async function generateScene(hass, source, entity, style, current, onCleanupFailure, reference) {
   if (!hass.user?.is_admin || !sceneTasks(hass).includes(entity) || !current()) throw Error();
   const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
-  const name = "mova-scene-" + id + ".jpg";
   const folder = "media-source://media_source/local";
-  const body = new FormData();
-  body.append("media_content_id", folder);
-  body.append("file", source, name);
-  const upload = await hass.fetchWithAuth("/api/media_source/local_source/upload", { method: "POST", body });
-  if (!upload.ok) throw Error();
-  const media = folder + "/" + name;
-  try {
+  const attachments = [];
+  const uploaded = [];
+  async function attach(file, suffix) {
+    if (!current()) throw Error();
+    const name = "mova-scene-" + id + suffix + ".jpg";
+    const body = new FormData();
+    body.append("media_content_id", folder);
+    body.append("file", file, name);
+    const upload = await hass.fetchWithAuth("/api/media_source/local_source/upload", { method: "POST", body });
+    if (!upload.ok) throw Error();
+    uploaded.push(name);
+    const media = folder + "/" + name;
     if ((await upload.json()).media_content_id !== media || !current()) throw Error();
+    attachments.push({ media_content_id: media, media_content_type: "image/jpeg" });
+  }
+  try {
+    await attach(source, "");
+    if (reference) await attach(reference, "-dock");
     const instructions = [
-      "Edit the attached interior into a realistic, tidy, wide landscape photograph for a dashboard background.",
+      "Edit the first interior photo into a realistic, tidy, wide landscape photograph for a dashboard.",
       "Preserve the same room, floor material, tile size, wall and architectural proportions.",
-      "Use broad, centred overhead light. Keep shadows soft and directly beneath objects. Leave no shadow or reflection from the removed dock.",
-      "Remove all robots, charging stations, bases, cables, bags, packaging, text and clutter. No people, captions or graphics.",
-      "Leave an uninterrupted empty area across the left and centre of the wall and floor for a product added later.",
-      "Use a low front-facing viewpoint. Keep the wall-floor seam horizontal, about 60 percent down the picture.",
+      "Use broad, centred overhead light. Remove loose cables, bags, packaging and clutter. No people, captions or graphics.",
+      reference ? [
+        "Use the second photo as a product reference for one black Dreame X50 Master station with its robot fully docked.",
+        "Replace any existing robot and dock. Match the reference proportions, ribbing, thin horizontal gold strip and small blue LED.",
+        "Show the entire unit at floor level, square to the camera, with no tilt. Keep the rectangular bay unobstructed.",
+        "Centre it around 38% across the frame. Aim for 23% image width and put its bottom at 70% of the image height.",
+        "Match light and focus across the room and product. Include soft wall shadows, contact at the base and subtle floor reflections."
+      ].join(" ") : [
+        "Keep shadows soft and directly beneath objects. Leave no shadow or reflection from the removed dock.",
+        "Remove all robots, charging stations and bases. Leave an uninterrupted empty area across the left and centre of the wall and floor for a product added later.",
+        "Use a low front-facing viewpoint. Keep the wall-floor seam horizontal, about 60 percent down the picture."
+      ].join(" "),
       SCENE_STYLES[style][2],
     ].join(" ");
     const { response } = await hass.callWS({ type: "call_service", domain: "ai_task", service: "generate_image",
-      return_response: true, service_data: { entity_id: entity, task_name: "mova_scene_" + id.slice(0, 8),
-        instructions, attachments: [{ media_content_id: media, media_content_type: "image/jpeg" }] } });
+      return_response: true, service_data: { entity_id: entity, task_name: "mova_scene_" + id.slice(0, 8), instructions, attachments } });
     if (!current() || !response?.url?.startsWith("/ai_task/")) throw Error();
     const result = await hass.fetchWithAuth(response.url, { redirect: "error" });
     if (!result.ok) throw Error();
     return await result.blob();
   } finally {
-    // Only the random file uploaded by this request. HA manages generated media.
-    try { await hass.callWS({ type: "media_source/local_source/remove", media_content_id: media }); }
-    catch { onCleanupFailure(name); }
+    for (const name of uploaded) {
+      try { await hass.callWS({ type: "media_source/local_source/remove", media_content_id: folder + "/" + name }); }
+      catch { onCleanupFailure(name); }
+    }
   }
 }
 
@@ -1896,8 +2079,15 @@ function sceneControls(editor) {
     const de = /^de\b/i.test(h.language || document.documentElement.lang);
     const t = (en, german) => de ? german : en;
     box.insertAdjacentHTML("beforeend", `<style>
+      ${BAY_STYLE}
+      .ai-scene .bay-frame{position:absolute;outline:2px solid #ffc775;cursor:move;touch-action:none;box-shadow:0 0 0 9999px #0005}
+      .ai-scene button[data-corner]{position:absolute;width:15px;height:15px;border:1px solid #222;background:#fff2cf;cursor:nwse-resize;padding:0;touch-action:none;margin:0}
+      .ai-scene button[data-corner]::after{content:"";position:absolute;inset:-6px}
+      .ai-scene [data-corner^=l]{left:-7px}.ai-scene [data-corner^=r]{right:-7px}
+      .ai-scene [data-corner$=t]{top:-7px}.ai-scene [data-corner$=b]{bottom:-7px}
+      .ai-scene .reference img{max-height:100px;background:#8883}
       .ai-scene .preview{position:relative;margin:10px 0;overflow:hidden;border-radius:12px}
-      .ai-scene .preview img{display:block;width:100%;height:auto;max-height:none;margin:0}
+      .ai-scene .preview>img{display:block;max-width:none;width:100%;height:auto;max-height:none;margin:0}
       .ai-scene .preview i{position:absolute;left:0;right:0;border-top:2px dashed #fff;filter:drop-shadow(0 1px 2px #111)}
       .ai-scene label{display:block;margin:10px 0;line-height:1.45}
       .ai-scene select,.ai-scene input[type=range]{display:block;width:100%;margin-top:5px}
@@ -1907,7 +2097,12 @@ function sceneControls(editor) {
       .ai-scene .primary{background:var(--primary-color,#1565c0);color:var(--text-primary-color,#fff)}
       .ai-scene .warn{overflow-wrap:anywhere;color:var(--error-color,#b53535)}
     </style>
-    <p>${t("Use an empty room. The card adds the dock, its shadow and the current robot state.", "Die Card ergänzt das leere Zimmer um Station, Schatten und aktuellen Roboterstatus.")}</p>
+    <label>${t("Scene type", "Szenentyp")}<select class="scene-kind">
+      <option value="empty">${t("Empty room + station artwork", "Leerer Raum mit Stationsbild")}</option>
+      <option value="x50">${t("X50 Master · Integrated station", "X50 Master · Integrierte Station")}</option>
+    </select></label>
+    <p class="bay-help" hidden>${t("Import a scene with a front-facing, docked X50 or generate one from a room photo and station reference.", "Szene mit frontalem, angedocktem X50 importieren oder aus Raumfoto und Stationsvorlage erzeugen.")}</p>
+    <p class="empty-help">${t("Use an empty room. The card adds the dock, its shadow and the current robot state.", "Die Card ergänzt das leere Zimmer um Station, Schatten und aktuellen Roboterstatus.")}</p>
     <button type="button" class="import">${t("Import finished background", "Fertigen Hintergrund laden")}</button>
     <input hidden type="file" accept="image/jpeg,image/png,image/webp">
     <div class="generate">
@@ -1915,15 +2110,32 @@ function sceneControls(editor) {
       <button type="button" class="choose">${t("Choose source photo", "Ausgangsfoto wählen")}</button>
       <button type="button" class="saved">${t("Use saved room photo", "Gespeichertes Raumfoto nutzen")}</button>
       <img class="source" hidden alt="${t("Source photo", "Ausgangsfoto")}">
+      <div class="reference" hidden>
+        <p>${t("Use the X50 docked artwork or select a front view of the docked robot.", "X50-Stationsbild laden oder eine Frontalansicht mit angedocktem Roboter auswählen.")}</p>
+        <button type="button" class="preset">${t("Load station image", "Stationsbild laden")}</button>
+        <button type="button" class="choose-ref">${t("Choose reference", "Vorlage auswählen")}</button>
+        <img hidden alt="${t("Station reference", "Stationsvorlage")}">
+      </div>
       <label>${t("Image task", "Bilddienst")}<select class="task"></select></label>
       <label>${t("Style", "Stil")}<select class="style"></select></label>
-      <label><input type="checkbox"> ${t("Send this photo via HA Media to the selected provider. It may leave my network and incur charges. HA Media can be visible to other users and retains generated images.", "Dieses Foto über HA-Medien an den gewählten Anbieter senden. Es kann das Netzwerk verlassen und Kosten verursachen. HA-Medien können für andere Nutzer sichtbar sein und enthalten auch erzeugte Bilder.")}</label>
+      <label><input type="checkbox"> <span class="send"></span> ${t("Images may leave my network and incur charges. HA Media can be visible to other users and retains generated images.", "Bilder können das Netzwerk verlassen und Kosten verursachen. HA-Medien können für andere Nutzer sichtbar sein und enthalten auch erzeugte Bilder.")}</label>
       <button type="button" class="run" disabled>${t("Generate preview", "Vorschau erzeugen")}</button>
     </div>
     <p class="missing" hidden>${t("Generation needs an HA administrator and an AI task supporting image generation with attachments. You can still import a finished background.", "Zum Erzeugen brauchst du HA-Adminrechte und einen KI-Bilddienst mit Anhang-Unterstützung. Der Import funktioniert auch ohne KI.")}</p>
     <div class="result" hidden>
-      <div class="preview"><img alt="${t("Background", "Hintergrund")}"><i></i></div>
-      <label>${t("Move the line to the bottom of the wall.", "Linie an die Unterkante der Wand schieben.")}<input type="range" min="15" max="90" value="60"></label>
+      <div class="preview"><img alt="${t("Background", "Hintergrund")}"><i></i>
+        <div hidden class="x50-bay"><img alt="" hidden></div>
+        <div hidden class="bay-frame" tabindex="0" role="group" aria-label="${t("Move opening", "Öffnung verschieben")}">
+          ${["lt", "rt", "lb", "rb"].map((corner, i) => `<button type="button" data-corner="${corner}" aria-label="${t("Resize corner", "Ecke verschieben")} ${i+1}"></button>`).join("")}
+        </div>
+      </div>
+      <div hidden class="bay-tools">
+        <p>${t("Frame only the inside of the bay below the gold strip. Drag the frame or corners, or focus them and use arrow keys.", "Nur den Innenraum unter der Goldleiste einrahmen. Rahmen oder Ecken ziehen oder mit den Pfeiltasten verschieben.")}</p>
+        <button type="button" class="away-test"></button>
+        <button type="button" class="detect">${t("Detect again", "Neu erkennen")}</button>
+        <button type="button" class="manual">${t("Set frame manually", "Rahmen manuell setzen")}</button>
+      </div>
+      <label class="floor-line">${t("Move the line to the bottom of the wall.", "Linie an die Unterkante der Wand schieben.")}<input type="range" min="15" max="90" value="60"></label>
       <button type="button" class="apply primary">${t("Apply scene", "Szene übernehmen")}</button>
       <button type="button" class="discard">${t("Discard preview", "Vorschau verwerfen")}</button>
     </div>
@@ -1940,20 +2152,72 @@ function sceneControls(editor) {
     for (const [id, labels] of Object.entries(SCENE_STYLES)) style.add(new Option(labels[de ? 1 : 0], id));
     style.value = "premium";
     let source, candidate, importing, busy = false, existing;
-    const enable = () => { q(".run").disabled = busy || !consent.checked || !source || !task.value; };
+    const mode = q(".scene-kind"), base = q(".preview img"), frame = q(".bay-frame");
+    const integrated = () => mode.value === "x50";
+    let bay, reference;
+    const enable = () => {
+      q(".run").disabled = busy || !consent.checked || !source || !task.value || (integrated() && !reference);
+      q(".away-test").disabled = busy || !bay;
+      q(".apply").disabled = busy || !candidate || (integrated() && !validBay(bay));
+    };
     const reset = () => { consent.checked = false; enable(); };
     consent.onchange = enable;
     task.onchange = style.onchange = reset;
     const mark = () => { q(".preview i").style.top = line.value + "%"; };
     line.oninput = mark;
-    const preview = (jpeg, floor = .60) => {
+    const showBay = (rect, away = false) => {
+      bay = rect;
+      frame.hidden = !rect || away;
+      q(".x50-bay").hidden = !rect || !away;
+      q(".away-test").textContent = away ? t("Adjust opening", "Öffnung anpassen") : t("Preview away", "Unterwegs anzeigen");
+      if (rect) {
+        positionBay(frame, rect);
+        positionBay(q(".x50-bay"), rect);
+        bayArtwork(q(".x50-bay"), editor._config);
+      }
+      enable();
+    };
+    bindBayFrame(frame, () => !busy && bay, rect => showBay(rect));
+    const detect = () => {
+      let rect;
+      try { rect = detectBay(base); } catch { /* manual placement remains available */ }
+      showBay(rect);
+      status.textContent = rect ? t("Check the frame inside the opening and preview both states.", "Rahmen in der Öffnung und beide Zustände prüfen.")
+        : t("Opening not found. Set the frame manually if a docked X50 is visible.", "Öffnung nicht erkannt. Bei sichtbarem X50 mit Roboter den Rahmen manuell setzen.");
+    };
+    q(".detect").onclick = detect;
+    q(".manual").onclick = () => showBay([.28, .55, .48, .69]);
+    q(".away-test").onclick = () => showBay(bay, q(".x50-bay").hidden);
+    const preview = (jpeg, floor = .60, rect) => {
       candidate = jpeg;
       result.hidden = !jpeg;
-      if (jpeg) q(".preview img").src = jpeg;
-      else q(".preview img").removeAttribute("src");
+      base.onload = null;
+      showBay(null);
+      if (jpeg) {
+        if (integrated()) {
+          if (validBay(rect)) showBay(rect);
+          else base.onload = () => { if (current() && integrated() && jpeg === candidate) detect(); };
+        }
+        base.src = jpeg;
+      } else base.removeAttribute("src");
       line.value = Math.round(floor * 100);
       mark();
     };
+    const setMode = x50 => {
+      mode.value = x50 ? "x50" : "empty";
+      q(".empty-help").hidden = q(".floor-line").hidden = q(".preview i").hidden = x50;
+      q(".bay-tools").hidden = q(".reference").hidden = q(".bay-help").hidden = !x50;
+      q(".send").textContent = x50
+        ? t("Send the room and station pictures via HA Media to the selected provider.", "Raum- und Stationsbild über HA-Medien an den gewählten Anbieter senden.")
+        : t("Send the room photo via HA Media to the selected provider.", "Raumfoto über HA-Medien an den gewählten Anbieter senden.");
+      reset();
+    };
+    mode.onchange = () => {
+      setMode(integrated());
+      preview(null);
+      status.textContent = "";
+    };
+    setMode(false);
     const load = async (id) => store === "local" ? roomFile(roomKey(h, id)) :
       (await h.callWS({ type: "frontend/get_user_data", key: roomSlot(id) })).value;
     const read = async (record) => {
@@ -1978,6 +2242,21 @@ function sceneControls(editor) {
     const choose = (ready) => { importing = ready; file.click(); };
     q(".import").onclick = () => choose(true);
     q(".choose").onclick = () => choose(false);
+    q(".choose-ref").onclick = () => choose("reference");
+    const selectReference = jpeg => {
+      reference = blob(jpeg);
+      q(".reference img").src = jpeg;
+      q(".reference img").hidden = false;
+      reset();
+    };
+    q(".preset").onclick = () => run(async () => {
+      const url = new URL(editor._config.station_image || X50_ART.docked, document.baseURI);
+      if (url.origin !== location.origin) throw Error();
+      const response = await fetch(url, { mode: "same-origin", redirect: "error" });
+      if (!response.ok) throw Error();
+      const jpeg = await roomJPEG(await response.blob(), true);
+      if (current()) selectReference(jpeg);
+    }, "", t("Cannot load a local station image. Choose a reference file.", "Lokales Stationsbild nicht verfügbar. Bitte Vorlage auswählen."));
     const selectSource = (jpeg) => {
       source = blob(jpeg);
       q(".source").src = jpeg;
@@ -1987,8 +2266,11 @@ function sceneControls(editor) {
     file.onchange = () => {
       const picked = file.files[0]; file.value = "";
       if (picked) run(async () => {
-        const jpeg = await roomJPEG(picked);
-        if (current()) importing ? preview(jpeg) : selectSource(jpeg);
+        const jpeg = await roomJPEG(picked, importing === "reference");
+        if (!current()) return;
+        if (importing === "reference") selectReference(jpeg);
+        else if (importing) preview(jpeg);
+        else selectSource(jpeg);
       }, "", t("Cannot read this picture.", "Das Bild lässt sich nicht lesen."));
     };
     q(".saved").onclick = () => run(async () => {
@@ -1996,14 +2278,14 @@ function sceneControls(editor) {
       if (current()) selectSource(jpeg);
     }, "", t("No room photo found in this storage.", "Kein Raumfoto in diesem Speicher gefunden."));
     q(".run").onclick = () => {
-      if (!consent.checked || !source || !task.value) return;
+      if (!consent.checked || !source || !task.value || (integrated() && !reference)) return;
       run(async () => {
         const image = await generateScene(h, source, task.value, style.value, current, name => {
-          if (current()) q(".warn").textContent = t("Remove the temporary photo from HA Media manually. ", "Temporäres Foto in HA-Medien bitte manuell löschen. ") + name;
-        });
+          if (current()) q(".warn").textContent += " " + t("Remove the temporary photo from HA Media manually. ", "Temporäres Foto in HA-Medien bitte manuell löschen. ") + name;
+        }, integrated() ? reference : null);
         if (!current()) return;
         const jpeg = await roomJPEG(image);
-        if (current()) { preview(jpeg); status.textContent = t("Preview only. Check for an empty floor.", "Vorschau. Prüfe, ob der Boden frei ist."); }
+        if (current()) { preview(jpeg); if (!integrated()) status.textContent = t("Preview only. Check for an empty floor.", "Vorschau. Prüfe, ob der Boden frei ist."); }
       }, t("Generating…", "Wird erzeugt…"), (err) => {
         // Match HA's provider errors without exposing raw messages or signed media URLs.
         const message = err?.message || "";
@@ -2018,20 +2300,28 @@ function sceneControls(editor) {
         return t("Generation failed. Check HA Media and the image task.", "Erzeugen fehlgeschlagen. HA-Medien und Bilddienst prüfen.");
       });
     };
-    const restore = () => { preview(existing?.jpeg, existing?.floor); status.textContent = ""; };
+    const restore = () => {
+      setMode(validBay(existing?.bay));
+      preview(existing?.jpeg, existing?.floor, existing?.bay);
+      status.textContent = "";
+    };
     q(".discard").onclick = restore;
     const save = (remove) => run(async () => {
       const floor = Number(line.value) / 100;
-      const image = remove ? null : blob(candidate);
-      await saveRoom(h, slot, store, image, "always", current, floor);
+      if (!remove && (!candidate || (integrated() && !validBay(bay)))) throw Error();
+      const image = remove ? null : (store === "ha" ? candidate : blob(candidate));
+      const opening = integrated() ? bay : null;
+      await saveRoom(h, slot, store, image, "always", current, floor, opening);
       if (!current()) return;
-      existing = remove ? null : { jpeg: candidate, floor };
+      existing = remove ? null : { jpeg: candidate, floor, bay: opening };
       q(".remove").hidden = !existing;
       restore();
-      const mode = roomMode(editor._config);
-      if (!remove && mode !== "scene") editor._emit({ ...editor._config, room_photo: "scene" });
-      if (remove && mode === "scene") editor._emit({ ...editor._config, room_photo: "off" });
-      status.textContent = t("Storage updated. Save any changed dashboard settings.", "Speicher aktualisiert. Geänderte Karteneinstellungen bitte speichern.");
+      const display = roomMode(editor._config);
+      if (!remove && display !== "scene") editor._emit({ ...editor._config, room_photo: "scene" });
+      if (remove && display === "scene") editor._emit({ ...editor._config, room_photo: "off" });
+      status.textContent = !remove && display === "scene"
+        ? t("Scene saved. No dashboard changes needed.", "Szene gespeichert. Kein weiteres Speichern nötig.")
+        : t("Storage updated. Save any changed dashboard settings.", "Speicher aktualisiert. Geänderte Karteneinstellungen bitte speichern.");
     }, "", t("Could not save this scene.", "Szene konnte nicht gespeichert werden."));
     q(".apply").onclick = () => save(false);
     q(".remove").onclick = () => save(true);
@@ -2039,7 +2329,7 @@ function sceneControls(editor) {
       const record = await load(slot);
       if (!record || record.removed) return;
       const jpeg = await read(record);
-      if (current()) { existing = { jpeg, floor: record.floor }; q(".remove").hidden = false; restore(); }
+      if (current()) { existing = { jpeg, floor: record.floor, bay: record.bay }; q(".remove").hidden = false; restore(); }
     }, "", t("Cannot load the saved scene.", "Gespeicherte Szene nicht verfügbar."));
   }
   return box;
@@ -2386,7 +2676,7 @@ class MovaGlassCard extends HTMLElement {
   _layout() {
     const scr = this.$(".screen"), W = this._W, H = this._H, phone = this._phone;
     const mach = this.$(".machine"), sa = this.$(".stacts"), gd = this.$(".ground"), main = this.$(".main"), dock = this.$(".dock");
-    const ratio = this._stationRatio || 1085 / 900;
+    const ratio = this._sceneBay ? .6 : this._stationRatio || 1085 / 900;
     let mw, mx, my;
     if (this._tall) { // portrait: station top right under the title, its buttons on the same floor line at the left, panel full width below
       const st = this.$(".state"), h1 = st.querySelector("h1");
@@ -2421,7 +2711,7 @@ class MovaGlassCard extends HTMLElement {
         scr.classList.remove("tight");
       }
     }
-    const atWall = this._cfg.station_placement === "wall" ||
+    const atWall = !!this._sceneBay || this._cfg.station_placement === "wall" ||
       ((!this._cfg.station_placement || this._cfg.station_placement === "auto") && (this._compactDock || this._cfg.room_photo === "scene"));
     if (atWall && !phone && !this._tall) mx = this.$(".main").offsetLeft / 2;
     mw = Math.max(phone ? 90 : 110, mw);
@@ -2431,7 +2721,8 @@ class MovaGlassCard extends HTMLElement {
     mach.style.width = mw + "px"; mach.style.left = (mx - mw / 2) + "px"; mach.style.top = my + "px"; mach.style.setProperty("--mw", mw + "px");
     scr.classList.toggle("at-wall", atWall);
     const bounds = atWall && this._bounds;
-    const mh = mw * ratio, feet = my + mh * (bounds?.bottom || (atWall && this._stationPics !== STATION ? 1 : .985));
+    const mh = mw * ratio;
+    const feet = my + mh * (bounds?.bottom || (atWall && this._stationPics !== STATION ? 1 : .985));
     if (this._sceneFloor) fitScene(this.$(".room-photo"), scr.clientWidth, H, feet, this._sceneFloor);
     const centre = mx + mw * ((bounds?.centre ?? .5) - .5), width = mw * (bounds?.width || 1);
     const wall = atWall && (this._compactDock ? { width: 418, depth: 416 } : { width: 460, depth: 480 });
@@ -2445,6 +2736,16 @@ class MovaGlassCard extends HTMLElement {
     if (this._tall) { sa.style.left = (40 + sa.offsetWidth / 2) + "px"; sa.style.top = (feet - 44) + "px"; }
     if (phone && scr.classList.contains("land")) { sa.style.left = (dock.offsetLeft + dock.offsetWidth / 2) + "px"; sa.style.top = (dock.offsetTop - 58) + "px"; } // station buttons above Start
     if (phone && scr.classList.contains("cover")) { sa.style.left = (W - 90) + "px"; sa.style.top = "166px"; } // centred under iOS's clock
+    if (this._sceneBay && scr.classList.contains("x50-scene")) {
+      bayArtwork(this.$(".x50-bay"), this._cfg);
+      const inset = this.$(".first").offsetLeft;
+      const pos = fitBay(this, inset + mx, my + mh / 2, mw, mh);
+      if (!this._tall && !scr.classList.contains("land") && !scr.classList.contains("cover")) {
+        const half = sa.offsetWidth / 2 + 8;
+        sa.style.left = Math.max(half, Math.min((phone ? W : main.offsetLeft) - half, pos.centre - inset)) + "px";
+        sa.style.top = Math.min(H - dock.offsetHeight - (phone ? 164 : 82), pos.feet + (phone ? 14 : 22)) + "px";
+      }
+    }
     this._seat();
     this._slabLens();
     drawScene(this.$(".scene"), this.$(".screen").clientWidth, H, { left: this.$(".first").offsetLeft + centre - width / 2, top: my, width, height: mh, wall, feet }, this._day, phone || this._tall, this._cfg.floor_style); // a small station needs the phone floor to stand on it
@@ -2523,6 +2824,8 @@ class MovaGlassCard extends HTMLElement {
     scr.classList.toggle("plumbed", this._plumbed);
     const day = this._day; if (scr.classList.contains("day") !== day) { scr.classList.toggle("day", day); if (this._W) { this._layout(); force = true; } }
     const ph = this._phase(), docked = ["docked", "washing", "drying", "emptying", "wash_paused", "unavailable"].includes(ph.key) || (ph.key === "idle" && this.sv("vac") !== "idle");
+    if (this._sceneBay && (ph.key === "washing" || ph.key === "drying")) scr.dataset.service = ph.key;
+    else delete scr.dataset.service;
     scr.classList.toggle("unav", !on); scr.classList.toggle("away", !docked);
     // header
     this.$(".eyebrow").textContent = this.attr("vac", "friendly_name") || "MOVA";
