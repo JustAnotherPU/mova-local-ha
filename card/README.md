@@ -9,10 +9,12 @@ For a simpler card on one screen, built around a drawing of the dock, see [dock-
 ## Install
 
 1. Copy this `card/` folder to `/config/www/mova-glass/`. The card loads `station.png` from the folder it is served from, so keep the two files together.
-2. Settings > Dashboards > three-dot menu > Resources > Add resource: URL `/local/mova-glass/mova-glass-card.js?v=0.1.35`, type JavaScript module. Change `?v=` when you update the file, so browsers fetch the new one.
-3. Add a card with the YAML from `config.example.yaml`, then replace its `plan` with your own (below).
+2. Settings > Dashboards > three-dot menu > Resources > Add resource: URL `/local/mova-glass/mova-glass-card.js?v=0.1.35-editor1`, type JavaScript module. Change `?v=` when you update the file, so browsers fetch the new one.
+3. In the dashboard editor, choose **Add card → MOVA Glass Card**. Check the suggested vacuum and optionally select a live camera. Choose a floor, lighting and station placement in the visual editor. Save the card.
 
-The browser console shows `MOVA-GLASS-CARD 0.1.35` when it loaded.
+The editor uses Home Assistant's own form controls. On older frontends that load the form on demand, the basic form uses the prefix directly. Opening the editor again after Home Assistant loads the form enables the full picker. Advanced YAML settings, including manual plans, remain available. Automatic map loading needs the map package described below.
+
+The browser console shows `MOVA-GLASS-CARD 0.1.35-editor1` when it loaded.
 
 Optional parts of the Drive tab:
 
@@ -83,6 +85,20 @@ The card reads the newest points from the map camera's `live_path` attribute, so
 
 The same package adds what a clean found. A button beside the map opens the layers: the path, the found objects, the dirt map and the suction level. Found objects are pins; tap one for its photo, its class and how sure the robot was. A photo the add-on does not have yet is fetched from the robot at that moment, which can take half a minute and works during a clean as well. A red pin is a spot the robot could not reach, with the reason. The dirt map comes with the record at the end of a clean, and not every clean has one. The suction colours follow the path for cleans the add-on saw itself; for older ones the rooms are tinted by their setting.
 
+## Station profiles and placement
+
+**Station and water** detects the X50 Master from the Home Assistant device model (`dreame.vacuum.r9434j`) and also accepts the model name. If the device registry has no model, the vacuum name or entity ID may identify it. Use the profile override when detection is unavailable. The X50 Master defaults to a permanent water connection. You can choose tanks or plumbing independently of the model. Plumbing removes only the clean and dirty water displays on the station and in Care. Other maintenance items stay visible.
+
+The card looks for optional `x50-master-docked.png` and `x50-master-away.png` next to the JavaScript module for the X50 Master. Supply your own pictures. This branch does not distribute Dreame artwork. A missing docked picture falls back to the bundled station. A missing away picture keeps the docked image. Explicit image paths in the editor take priority.
+
+**Automatic** uses wall placement for the X50 Master and classic placement for other models. **Against the wall** centers the station in the available desktop column, projects the wall behind its footprint and seats the shadow on the bottom edge. Use front-facing transparent PNGs with matching framing. For same-origin pictures the card measures transparent padding in the docked image. For remote pictures the full frame is used. **Classic** keeps the original placement.
+
+## Local room photo
+
+In Drive, point the camera at the empty station and use **Take a photo** on the live stream. Save the picture. In the card editor open **Local room photo**, choose the saved JPEG, PNG or WebP, then select **Only when away** to show it while the robot is out. **Always** replaces the scene in both states. The status, controls and map remain live. A picture of an empty station will always show it empty.
+
+The file is kept in IndexedDB on the current browser and Home Assistant origin, keyed by user and vacuum. The dashboard stores the mode only. Importing replaces the local photo for that user and vacuum immediately. Removing it also takes effect immediately, independently of saving the dashboard. Clearing site data removes it too. Other browsers without a local picture use the rendered scene. Browser storage is shared with other code on the same origin. Use a trusted dashboard and device.
+
 ## Floor behind the station
 
 Set `floor_style: terracotta` at the same level as `theme`. Choose one of these finishes.
@@ -111,6 +127,10 @@ All finishes use the existing day and evening lighting. Missing or unknown value
 | `fixtures` | | extra drawn items: `{kind: shower or double_vanity, room, x, y, w, h, angle}` in map mm |
 | `theme` | `auto` | `auto` follows Home Assistant's dark mode, or `day` / `evening` |
 | `floor_style` | `wood` | floor behind the station, independent of room materials on the map |
+| `station_profile` | `auto` | `auto`, `v50`, `x50_master` |
+| `water_supply` | `auto` | `auto`, `tanks`, `plumbed` |
+| `station_placement` | `auto` | `auto`, `classic` or `wall` |
+| `room_photo` | `off` | `off`, `away`, `always` (local photo only) |
 | `height` | | CSS height of the card, e.g. `800px` |
 
 For a robot with a different station, put two matching pictures in `/config/www/mova-glass/` and add these keys to the card:
