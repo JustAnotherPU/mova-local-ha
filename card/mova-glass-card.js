@@ -1,5 +1,5 @@
 // mova-glass-card: Home Assistant card for the MOVA V50 Ultra (mova-local add-on). One file, no dependency.
-const VERSION = "0.1.35-scene2";
+const VERSION = "0.1.35-scene3";
 
 const STYLE = `
 :host{display:block;height:100%}
@@ -127,6 +127,22 @@ svg.g{width:20px;height:20px;flex:none;fill:currentColor}
 .at-wall.day .ground{opacity:.68}
 .at-wall .machine .photo{filter:drop-shadow(0 -3px 8px rgba(0,0,0,.25)) brightness(.8) contrast(1.06)}
 .at-wall.day .machine .photo{filter:drop-shadow(0 -3px 7px rgba(0,0,0,.17))}
+
+/* Scene photos have a known wall/floor line. Let the shadow soften away
+   from the dock and turn back towards its feet at that line. */
+.scene-backdrop.at-wall .ground::before{inset:auto -12% calc(var(--span)*-.06) -8%;height:calc(var(--span)*.18);
+  background:radial-gradient(closest-side,rgba(8,7,9,.78) 15%,rgba(8,7,9,.44) 64%,transparent);filter:blur(calc(var(--span)*.02))}
+.scene-backdrop.at-wall .ground::after{inset:auto -1% calc(var(--span)*-.008);height:calc(var(--span)*.027);
+  background:linear-gradient(90deg,transparent,#080608 6%,#080608 94%,transparent);filter:blur(calc(var(--span)*.005))}
+.scene-backdrop.at-wall .cast{position:absolute;bottom:0;left:2%;width:115%;height:var(--rise);filter:blur(calc(var(--span)*.033))}
+.scene-backdrop.at-wall .cast::before{content:"";position:absolute;inset:0;
+  background:linear-gradient(100deg,rgba(10,8,7,.60) 65%,rgba(10,8,7,.24));
+  clip-path:polygon(0 1%,84% 1%,100% 15%,100% calc(100% - var(--depth)),85% 100%,0 100%)}
+.scene-backdrop.at-wall .machine .photo{filter:drop-shadow(3px 4px calc(var(--mw)*.016) rgba(9,8,9,.48)) brightness(.78) contrast(1.05)}
+.scene-backdrop.at-wall.day .machine .photo{filter:drop-shadow(3px 4px calc(var(--mw)*.016) rgba(9,8,9,.34))}
+.scene-backdrop.at-wall .machine .refl{display:block;top:0;transform-origin:50% var(--base);transform:scaleY(-.55);
+  opacity:.22;filter:blur(calc(var(--mw)*.016)) brightness(.5);
+  mask-image:linear-gradient(to bottom,transparent calc(var(--base) - var(--mw)*.31),black var(--base))}
 
 /* the machine */
 .machine{position:absolute;left:0;top:0;width:336px;aspect-ratio:900/1085}
@@ -1458,7 +1474,7 @@ const HTML = `
     <h1><span class="ttl">…</span><span class="pc"></span><span class="batt" aria-hidden="true"></span></h1>
     <p class="sub"></p>
   </header>
-  <div class="ground"></div>
+  <div class="ground" aria-hidden="true"><i class="cast"></i></div>
   <div class="machine" role="img">
     <div class="contact"></div><div class="contact tight"></div>
     <img class="refl" alt=""><img class="photo" alt="">
@@ -2423,6 +2439,12 @@ class MovaGlassCard extends HTMLElement {
     const centre = mx + mw * ((bounds?.centre ?? .5) - .5), width = mw * (bounds?.width || 1);
     const wall = atWall && (this._compactDock ? { width: 418, depth: 416 } : { width: 460, depth: 480 });
     gd.style.left = centre + "px"; gd.style.top = feet + "px"; gd.style.width = width * .98 + "px";
+    if (this._sceneFloor && atWall) {
+      gd.style.setProperty("--span", width + "px");
+      gd.style.setProperty("--rise", (feet - my) + "px");
+      gd.style.setProperty("--depth", H * .04 + "px");
+      mach.style.setProperty("--base", (feet - my) + "px");
+    }
     sa.style.left = mx + "px"; sa.style.top = (feet + (this._tall || phone ? 14 : scr.classList.contains("compact") ? 8 : 22)) + "px";
     sa.classList.remove("noicon"); if (!phone && !this._tall && sa.offsetWidth > 2 * Math.min(mx, this.$(".main").offsetLeft - mx) - 32) sa.classList.add("noicon"); // 16 px clear of the edge and the panel
     if (this._tall) { sa.style.left = (40 + sa.offsetWidth / 2) + "px"; sa.style.top = (feet - 44) + "px"; }
