@@ -5,6 +5,11 @@
 # label_points: {"6": [7300, 6500]}
 # hide_furniture: [2]
 # height: 800px
+# floor_style: terracotta
+# station_profile: auto
+# water_supply: auto
+# station_placement: wall
+# room_photo: "off"
 type: custom:mova-glass-card
 entity_prefix: mova_v50
 camera_entity: camera.mova_v50_realtime
